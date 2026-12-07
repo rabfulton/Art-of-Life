@@ -39,19 +39,19 @@ void connectCells(Particle& a,Particle& b) {
     b.bondAngles[bs]=angleDelta(std::atan2(-dy,-dx)-b.bondFrame);
     a.bondCount=static_cast<float>(bondDegree(a)); b.bondCount=static_cast<float>(bondDegree(b));
 }
-float growthHeading(const Particle& p) {
+float growthHeading(const Particle& p,bool neural) {
     float sx=0,sy=0,first=0; unsigned degree=0;
     for (unsigned i=0;i<BondSlots;++i) if (p.bonds[i]!=NoCell) {
         sx+=std::cos(p.bondAngles[i]); sy+=std::sin(p.bondAngles[i]); first=p.bondAngles[i]; ++degree;
     }
     if (!degree) return std::atan2(p.polarityY,p.polarityX);
-    const float bend=.35f*(traits(p.genome).elongation-.5f);
+    const float bend=.35f*(traits(p.genome).elongation-.5f)+(neural ? 1.04719755f*p.neuralActions[3] : 0);
     if (degree==1) return p.bondFrame+first+Pi+bend;
-    if (std::hypot(sx,sy)<.05f) return p.bondFrame+first+(p.id&1 ? .5f*Pi : -.5f*Pi);
-    return p.bondFrame+std::atan2(-sy,-sx);
+    if (std::hypot(sx,sy)<.05f) return p.bondFrame+first+(p.id&1 ? .5f*Pi : -.5f*Pi)+(neural ? 1.04719755f*p.neuralActions[3] : 0);
+    return p.bondFrame+std::atan2(-sy,-sx)+(neural ? 1.04719755f*p.neuralActions[3] : 0);
 }
-void attachDaughter(Particle& p,Particle& child) {
-    const float heading=growthHeading(p),dx=2.5f*std::cos(heading),dy=2.5f*std::sin(heading);
+void attachDaughter(Particle& p,Particle& child,bool neural) {
+    const float heading=growthHeading(p,neural),dx=2.5f*std::cos(heading),dy=2.5f*std::sin(heading);
     child.bonds.fill(NoCell); child.bondLengths.fill(0); child.bondAngles.fill(0);
     child.bondStrain=child.bondCount=0;
     child.x=wrap(p.x+dx,WorldWidth); child.y=wrap(p.y+dy,WorldHeight);

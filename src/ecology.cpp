@@ -73,7 +73,7 @@ void grow(Particle& p,const Parameters& params) {
     p.growth=0;
     if (!params.ecology) return;
     const float food=std::clamp((p.food-.1f)/.25f,0.0f,1.0f);
-    const float opportunity=params.structure ? food*food*(3-2*food) : 1;
+    const float opportunity=(params.structure ? food*food*(3-2*food) : 1)*(neuralActive(p,params) ? .5f*(1+p.neuralRoles[0]) : 1);
     const float growth=std::min({std::max(0.0f,2-p.biomass),params.growthRate*TickDt*p.activity*opportunity,
         std::max(0.0f,p.energy-params.growthReserve)/BiomassCost});
     p.biomass+=growth; p.energy=std::max(0.0f,p.energy-growth*BiomassCost);
@@ -130,6 +130,7 @@ void ecologyStep(std::vector<Particle>& state,const Parameters& params,ResourceF
         auto& p=state[i];
         Particle child=p;
         child.id=stats.nextId++; child.parentId=p.id; child.generation=p.generation+1;
+        child.neuralTicks=0; child.neuralPaid=0;
         child.intake=child.growth=child.energyFlux=0; // This tick's work belongs to the pre-division patch.
         const auto h=hash(child.id^p.genome^(stats.tick*0x9e3779b9u));
         if ((h&65535)/65536.0f<params.mutationRate) {
@@ -145,7 +146,7 @@ void ecologyStep(std::vector<Particle>& state,const Parameters& params,ResourceF
         // Separate daughters along the local director. No body centre or shape
         // is used, and splitting conserves biomass and pair mean position.
         const float offset=.9f*std::sqrt(p.biomass);
-        if (params.structure) attachDaughter(p,child);
+        if (params.structure) attachDaughter(p,child,neuralActive(p,params));
         else {
             child.x=wrap(p.x+offset*p.polarityX,WorldWidth); child.y=wrap(p.y+offset*p.polarityY,WorldHeight);
             p.x=wrap(p.x-offset*p.polarityX,WorldWidth); p.y=wrap(p.y-offset*p.polarityY,WorldHeight);

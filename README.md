@@ -18,9 +18,13 @@ with slower plant recovery. See [PURSUIT_AND_REGROWTH.md](PURSUIT_AND_REGROWTH.m
 A separate **Tissue** environment (key **7**) adds persistent cell connections,
 angular shape memory and local directional growth. Press **B** to compare with
 structural forces disabled. Tissue limits expansion in depleted patches and
-retains mineral-funded plant rootstock after grazing. This is the mechanical foundation for evolved
-controllers; its branching founders and growth rule are currently constructed.
+retains mineral-funded plant rootstock after grazing. Its branching founders and growth rule are currently constructed.
 See [STRUCTURAL_TISSUE.md](STRUCTURAL_TISSUE.md) for the model and experiments.
+An optional shared recurrent controller (**U**, or start with `--neural`) now
+steers Tissue using local sensing. A GPU genetic search selected the included
+forager; weights remain fixed during interactive life. See
+[NEURAL_CONTROLLERS.md](NEURAL_CONTROLLERS.md) for the search, held-out results and
+limits: this demonstrates evolved navigation, with body evolution still ahead.
 The earlier five presets remain available as baselines and controlled experiments.
 See [ECOSYSTEM.md](ECOSYSTEM.md) for the lifecycle, heredity, measurements and limits.
 
@@ -77,6 +81,7 @@ seed so comparisons start from the same particle configuration.
 | 4 / 5 | Active Protocells / Filaments presets |
 | 6 | Growing, reproducing Ecosystem with inherited traits |
 | 7 | Tissue with persistent connections, angular memory and directional division |
+| U / Neural button | Toggle the optional recurrent program in Tissue |
 | B / Memory button | Toggle structural forces in Tissue; R reseeds with the current setting |
 | V | Cycle microscope / particles / density / regulation / energy / nutrients / roles |
 | Q | Show the nutrient and decomposing-remains map |
@@ -111,14 +116,14 @@ The active presets take several simulated seconds to develop. Watch a body for
 30–60 simulated seconds, then toggle feeding with G to observe depletion and
 recovery. Hover also reports contractile tension and body activation/recovery.
 Ecosystem adds biomass growth, patch reproduction, starvation and recycling.
-Hover shows biomass, parent ID, ancestry depth and local genes. Q shows food in
-green and decomposing remains in amber. Watch 30–180 simulated seconds to see
+Hover shows biomass, parent ID, ancestry depth and local genes. Q shows plants in
+sage, minerals in slate blue and decomposing remains in umber. Watch 30–180 simulated seconds to see
 population change; `--uniform-founders` starts every patch with identical DNA.
 Roles are continuous investments that sum to one, rather than assigned cell
 types. Hover reports patch/body effort and signed local energy exchange per
 simulated second. Use `--no-sharing` or `--no-differentiation` for controls.
 Ecosystem food is growing plant biomass, with mineral nutrients and detritus in
-separate stores. Green granules depict the plant field; grazing depletes it and
+separate stores. Subtle sage granules depict the plant field; grazing depletes it and
 surviving plants regrow and spread. P hides the backdrop, and Density remains a
 consumer-only view. Hover includes intake and growth per simulated second,
 sampled food, body biomass and radius of gyration. G stops mineral replenishment;
@@ -143,6 +148,8 @@ presentation FPS. Units are abstract, not biological measurements.
 ```sh
 ./build/bin/artlife --particles 8192 --seed 123 --preset pursuit
 ./build/bin/artlife --particles 2048 --preset filaments
+./build/bin/artlife --neural
+./build/bin/artlife --controller docs/controllers/forager.aln
 ./build/bin/artlife --preset ecosystem --particles 2048 --view nutrients
 ./build/bin/artlife --view energy
 ./build/bin/artlife --theme light
@@ -166,8 +173,8 @@ through completion of the GPU particle readback. Capture time is excluded from t
 
 Use `--ticks 0` for the initial state. Maximum particle count is 262,144; it is an
 allocation limit, not a real-time performance promise. Capture files are BMP
-regardless of filename extension. Image/video codecs and checkpoints are later
-milestones.
+regardless of filename extension. Image/video codecs and complete-world checkpoints are later
+milestones; neural-program checkpoints are supported by the evolution lab.
 
 SDL's offscreen video driver is selected for headless mode unless
 `SDL_VIDEODRIVER` is explicitly set. A Vulkan driver is still required. You can
@@ -246,12 +253,15 @@ Each baseline GPU tick has **three separate compute passes**:
 Morphogenesis adds a perception pass between indexing and simulation. It computes
 local density, signal averages, and geometry into a separate buffer, so mechanics
 can read completed measurements for both particles in each pair. Particle state
-is now 224 bytes, including biomass, ancestry, effort allocation, regulatory DNA,
-feeding diagnostics and eight stable connections with rest lengths/angles; perception is 48 bytes per particle, including local contact conductance.
+is now 288 bytes, including biomass, ancestry, effort allocation, regulatory DNA,
+feeding diagnostics, eight stable connections with rest lengths/angles, and
+cell-local recurrent state/action caches; perception is 48 bytes per particle, including local contact conductance.
 Energy-enabled models also reset/replenish a food field, accumulate integer demand,
 and allocate food in three separate compute passes before development.
 Ecosystem also inserts a conservative transport pass after perception and before
 food allocation; it reuses the same spatial index because positions do not change.
+Neural-enabled Tissue adds a separate 20 Hz inference pass using a shared
+360-weight program table; work payment gates actions and memory updates.
 Normal rendering reads particle state directly; hover inspection uses occasional
 asynchronous readback. Resource cells are 48 bytes each. Ecosystem adds a separate
 plant growth/spread pass with two field buffers, then four additional
@@ -274,6 +284,8 @@ within tolerance; long-term comparisons should use statistical measurements.
 | `src/model.*` | Parameters, repeatable seeding, validation, CPU reference |
 | `src/energy.cpp` | Food allocation, energy reserves, paid activity |
 | `src/structure.cpp` | Stable connections, elastic shape memory and directional division |
+| `src/neural.cpp` | Recurrent inference, shared programs and checkpoint validation |
+| `src/controller_lab.*` | GPU genetic search, diversity archive and held-out trials |
 | `src/social.cpp` | Periodic family sensing and bounded pursuit/evasion signals |
 | `src/ecology.cpp` | Genome traits, growth, lifecycle reference and contact diagnostics |
 | `src/development.cpp` | Local effort regulation and contact conductance |
@@ -309,7 +321,7 @@ state and a microscope capture. Native GPU validation is now covered above.
 Native desktop hover, theme switching, reset/preset changes and resize were also
 exercised. Windows/macOS behaviour remains unvalidated.
 
-The full CTest suite contains 37 checks when Python and SPIR-V Tools are present,
+The full CTest suite contains 53 checks when Python and SPIR-V Tools are present,
 including sustained activity across three seeds per active preset, a contraction
 ablation, feeding interruption/recovery, multi-seed ecological interaction,
 parallel births/deaths, resource budgets, and a common-ancestor mutation control.

@@ -6,6 +6,8 @@
 #include <string_view>
 #include <vector>
 #include <unordered_map>
+#include <memory>
+#include <string>
 
 namespace al {
 constexpr float WorldWidth = 1024.0f;
@@ -15,6 +17,11 @@ constexpr std::uint32_t SpeciesCount = 4;
 constexpr std::uint32_t MaxParticles = 262144;
 constexpr std::uint32_t NoCell=0xffffffffu;
 constexpr unsigned BondSlots=8;
+constexpr unsigned NeuralInputs=12,NeuralMemory=4,NeuralHidden=12,NeuralOutputs=12;
+constexpr unsigned NeuralWeights=(NeuralInputs+NeuralMemory+1)*NeuralHidden+(NeuralHidden+1)*NeuralOutputs;
+constexpr unsigned NeuralPeriod=6,MaxControllers=16;
+struct ControllerProgram { std::array<float,NeuralWeights> weights{}; };
+using ControllerLibrary=std::vector<ControllerProgram>;
 
 // Matches HLSL StructuredBuffer layout. Identity is independent of storage order.
 struct alignas(16) Particle {
@@ -32,13 +39,17 @@ struct alignas(16) Particle {
     std::array<std::uint32_t,BondSlots> bonds{NoCell,NoCell,NoCell,NoCell,NoCell,NoCell,NoCell,NoCell};
     std::array<float,BondSlots> bondLengths{},bondAngles{};
     float bondFrame=0,bondStrain=0,bondCount=0,bondPadding=0;
+    std::array<float,4> neuralMemory{},neuralActions{},neuralRoles{};
+    std::uint32_t controller=NoCell,neuralTicks=0;
+    float neuralPaid=0,neuralPadding=0;
 };
-static_assert(sizeof(Particle) == 224);
+static_assert(sizeof(Particle) == 288);
 static_assert(offsetof(Particle,tension)==24 && offsetof(Particle,activator)==32 && offsetof(Particle,polarityX)==48);
 static_assert(offsetof(Particle,feeding)==80 && offsetof(Particle,regulatoryGenome)==92);
 static_assert(offsetof(Particle,intake)==96);
 static_assert(offsetof(Particle,bonds)==112 && offsetof(Particle,bondLengths)==144 && offsetof(Particle,bondAngles)==176);
 static_assert(offsetof(Particle,bondFrame)==208);
+static_assert(offsetof(Particle,neuralMemory)==224 && offsetof(Particle,controller)==272);
 
 struct alignas(16) Perception {
     float density{}, activator{}, inhibitor{}, weight{};
@@ -72,6 +83,9 @@ struct Parameters {
     bool structure=false;
     float bondStrength=2.5f,bendStrength=8,bondBreak=2.6f;
     float plantRefuge=0;
+    bool neural=false,blindController=false,noNeuralMemory=false,noNeuralActuation=false;
+    float neuralCost=.002f;
+    std::shared_ptr<const ControllerLibrary> controllers;
 };
 
 constexpr unsigned ResourceWidth = 64, ResourceHeight = 40, ResourceCount = ResourceWidth * ResourceHeight;
@@ -137,13 +151,23 @@ std::vector<Particle> seedParticles(std::uint32_t count, std::uint32_t seed, boo
 std::vector<Particle> seedTissue(std::uint32_t count,std::uint32_t seed);
 void connectCells(Particle& a,Particle& b);
 unsigned bondDegree(const Particle& p);
-float growthHeading(const Particle& p);
-void attachDaughter(Particle& parent,Particle& child);
+float growthHeading(const Particle& p,bool neural=false);
+void attachDaughter(Particle& parent,Particle& child,bool neural=false);
 struct StructuralForce { float x{},y{},frame{},strain{}; unsigned degree{}; };
 using CellIndex=std::unordered_map<std::uint32_t,const Particle*>;
 CellIndex indexCells(const std::vector<Particle>& particles,bool enabled=true);
 StructuralForce structuralForce(const Particle& p,const CellIndex& cells,const Parameters& params);
 void updateStructure(Particle& p,const CellIndex& cells,const Parameters& params,float& ax,float& ay);
+struct alignas(16) NeuralProposal { std::array<float,4> memory{},actions{},roles{}; };
+static_assert(sizeof(NeuralProposal)==48 && sizeof(ControllerProgram)==1440);
+bool neuralActive(const Particle& p,const Parameters& params);
+float neuralMotor(const Particle& p,const Parameters& params);
+NeuralProposal proposeController(const Particle& p,const Perception& sense,const Parameters& params,FoodSample food);
+void commitController(Particle& p,const Parameters& params,const NeuralProposal& proposal);
+void validateController(const ControllerProgram& program);
+std::shared_ptr<const ControllerLibrary> defaultControllers();
+ControllerProgram loadController(const std::string& path);
+void saveController(const ControllerProgram& program,const std::string& path);
 std::vector<Particle> exciseDisk(const std::vector<Particle>& particles, float x, float y, float radius);
 float wrap(float value, float extent);
 float displacement(float value, float extent);

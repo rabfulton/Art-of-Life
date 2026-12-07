@@ -1,5 +1,9 @@
 # Persistent tissue and directional growth (0.8)
 
+This document records the 0.8 mechanical baseline. Optional recurrent controllers
+and the updated 288-byte particle layout are described in
+[NEURAL_CONTROLLERS.md](NEURAL_CONTROLLERS.md).
+
 Version 0.8 adds stable, breakable cell connections and angular memory.
 It is a separate Tissue environment (7), preserving Ecosystem (6) as a reference.
 This milestone establishes mechanics and local directional division before the

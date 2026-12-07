@@ -3,6 +3,7 @@
 #include "plant_experiments.hpp"
 #include "social_experiments.hpp"
 #include "structure_experiments.hpp"
+#include "controller_lab.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -29,7 +30,10 @@ struct Options {
     int mode=0;
     std::string capture;
     std::string dump;
-    std::string trace;
+    std::string trace,evolvePrefix;
+    unsigned generations=12,population=24;
+    bool neural=false,noNeural=false,blindController=false,noNeuralMemory=false,noNeuralActuation=false,neuralTest=false;
+    std::shared_ptr<const al::ControllerLibrary> controllers;
     bool noSignals=false, noPolarity=false, wound=false;
     bool noEnergy=false, noFeeding=false;
     float initialEnergy=.75f, zoom=1;
@@ -77,6 +81,21 @@ Options parse(int argc, char** argv) {
         else if (arg=="--self-test") options.selfTest=options.headless=true;
         else if (arg=="--self-test-plants") options.plantTest=options.headless=true;
         else if (arg=="--self-test-structure") options.structureTest=options.headless=true;
+        else if (arg=="--neural") { options.neural=true; options.preset=al::Preset::Tissue; }
+        else if (arg=="--no-neural") options.noNeural=true;
+        else if (arg=="--blind-controller") options.blindController=true;
+        else if (arg=="--no-neural-memory") options.noNeuralMemory=true;
+        else if (arg=="--no-controller-actuation") options.noNeuralActuation=true;
+        else if (arg=="--self-test-neural") options.neuralTest=options.headless=true;
+        else if (arg=="--controller") {
+            al::ControllerLibrary programs=options.controllers ? *options.controllers : al::ControllerLibrary{};
+            programs.push_back(al::loadController(std::string(value())));
+            options.controllers=std::make_shared<const al::ControllerLibrary>(std::move(programs));
+            options.neural=true; options.preset=al::Preset::Tissue;
+        }
+        else if (arg=="--evolve") { options.evolvePrefix=std::string(value()); options.headless=true; }
+        else if (arg=="--generations") options.generations=number(value(),128,"evolution generations");
+        else if (arg=="--population") options.population=number(value(),64,"evolution population");
         else if (arg=="--no-bonds") options.noBonds=true;
         else if (arg=="--self-test-social") options.socialTest=options.headless=true;
         else if (arg=="--paused") options.paused=true;
@@ -164,7 +183,7 @@ Options parse(int argc, char** argv) {
 }
 
 void help() {
-    std::cout<<"Artificial Life Lab 0.8 - persistent structural tissue\n\n"
+    std::cout<<"Artificial Life Lab 0.9 - recurrent controllers and evolutionary search\n\n"
         "Usage: artlife [--particles N] [--seed N] [--preset NAME] [--paused] [--debug-gpu]\n"
         "       artlife --headless [--ticks N] [--capture image.bmp] [--view NAME] [options]\n"
         "       artlife --self-test\n\n"
@@ -181,11 +200,13 @@ void help() {
         "Ecology: --capacity N, --growth-rate 0..0.5, --mutation-rate 0..1, --no-growth, --no-mutations, --no-recycling, --uniform-founders.\n"
         "Development: --no-differentiation fixes neutral effort; --no-sharing disables local energy exchange.\n"
         "Structure: --preset tissue, --no-bonds, --plant-refuge 0..2 (Tissue 0.4), --self-test-structure.\n"
+        "Neural: --neural, --controller FILE (repeatable), --no-neural, --blind-controller, --no-neural-memory, --no-controller-actuation.\n"
+        "Evolution: --evolve PREFIX --generations 1..128 --population 4..64. --self-test-neural compares GPU/CPU controllers.\n"
         "Plants: --plant-growth 0..4, --plant-spread 0..2, --no-plant-growth, --no-plant-spread, --hide-plants.\n"
         "Pursuit: --pursuit 0..4 (Ecosystem default 1.8), --no-pursuit. Plant defaults: growth 0.08, spread 0.02.\n"
         "Growth: --growth-reserve 0..1 (Ecosystem default 0.35). --self-test-plants runs controlled GPU experiments.\n"
         "Controls: Space pause, N single tick, R reseed, 1-7 preset, V view, Q nutrients, D wound at cursor,\n"
-        "          I information, H mouseover checkbox, L roles, C chasing, B structural mechanics, P plant backdrop, G nutrient supply, [/] speed, F home, S screenshot, scroll zoom, drag to pan, Esc quit.\n"
+        "          I information, H mouseover checkbox, L roles, C chasing, B structural mechanics, U neural control, P plant backdrop, G nutrient supply, [/] speed, F home, S screenshot, scroll zoom, drag to pan, Esc quit.\n"
         "Headless mode exits 77 if no Vulkan device is available (CTest skip).\n";
 }
 
@@ -216,13 +237,22 @@ al::Parameters configured(const Options& options, al::Preset preset) {
     if (options.noPlantGrowth) params.plantGrowth=0;
     if (options.noPlantSpread) params.plantSpread=0;
     if (options.noBonds) params.bondStrength=params.bendStrength=0;
+    if (params.structure) {
+        if (options.controllers) params.controllers=options.controllers;
+        params.neural=options.neural && !options.noNeural;
+        params.blindController=options.blindController; params.noNeuralMemory=options.noNeuralMemory;
+        params.noNeuralActuation=options.noNeuralActuation;
+    }
     al::validateParameters(params);
     return params;
 }
 
 std::vector<al::Particle> initialState(const Options& options, const al::Parameters& params) {
     auto state=params.structure ? al::seedTissue(options.count,options.seed) : params.ecology ? al::seedEcosystem(options.count,options.seed) : al::seedParticles(options.count,options.seed,params.morphogenesis);
-    for (auto& p : state) p.energy=options.initialEnergy;
+    for (auto& p : state) {
+        p.energy=options.initialEnergy;
+        if (params.controllers) p.controller=(p.id/128)%params.controllers->size();
+    }
     if (params.vegetation) {
         const auto environment=al::seedResources(true,options.seed);
         for (auto& p:state) p.food=al::sampleFood(environment,p.x,p.y,true).concentration;
@@ -544,7 +574,7 @@ void traceSample(std::ostream& out, al::Gpu& gpu, unsigned tick, const al::Param
         largest=std::max(largest,hit->body.patches);
     }
     double biomass=0,detritus=0,injected=0,plantMass=0,production=0,grazed=0,intake=0,growth=0,alignment=0;
-    unsigned growing=0,branches=0,connections=0; double bondStrain=0;
+    unsigned growing=0,branches=0,connections=0,neuralCells=0; double bondStrain=0,neuralPaid=0,neuralMemory=0;
     const auto cellIndex=indexCells(particles,params.structure);
     std::unordered_set<std::uint64_t> genotypes;
     std::unordered_set<std::uint32_t> regulatoryGenotypes;
@@ -552,6 +582,10 @@ void traceSample(std::ostream& out, al::Gpu& gpu, unsigned tick, const al::Param
     unsigned edgeCount=0,coreCount=0;
     unsigned generation=0;
     for (const auto& p : particles) {
+        if (neuralActive(p,params)) {
+            ++neuralCells; neuralPaid+=p.neuralPaid;
+            for (const auto value:p.neuralMemory) neuralMemory+=value*value;
+        }
         if (params.structure) {
             branches+=bondDegree(p)>=3; bondStrain+=p.bondStrain;
             for (const auto id:p.bonds) if (id!=NoCell && p.id<id && cellIndex.contains(id)) ++connections;
@@ -578,12 +612,14 @@ void traceSample(std::ostream& out, al::Gpu& gpu, unsigned tick, const al::Param
        <<','<<feeding/n<<','<<movement/n<<','<<(particles.empty() ? 0 : std::max(0.0,1-feeding/n-movement/n))<<','<<withinBodyVariation/n
        <<','<<edgeFeeding/std::max(1u,edgeCount)<<','<<coreFeeding/std::max(1u,coreCount)
        <<','<<flux/n<<','<<regulatoryGenotypes.size()<<','<<plantMass<<','<<production<<','<<grazed
-       <<','<<intake/n<<','<<growth/n<<','<<growing<<','<<alignment/n<<','<<bodyRadius/n<<','<<connections<<','<<branches<<','<<bondStrain/n<<'\n';
+       <<','<<intake/n<<','<<growth/n<<','<<growing<<','<<alignment/n<<','<<bodyRadius/n<<','<<connections<<','<<branches<<','<<bondStrain/n<<','<<neuralCells<<','<<neuralPaid/n<<','<<std::sqrt(neuralMemory/(4*n))<<'\n';
     previous=particles; previousTick=tick;
 }
 
 int headless(al::Gpu& gpu, const Options& options) {
     using namespace al;
+    if (!options.evolvePrefix.empty()) return evolveControllers(gpu,options.evolvePrefix,options.generations,options.population,options.seed);
+    if (options.neuralTest) return neuralExperiments(gpu);
     if (options.selfTest) return selfTest(gpu);
     if (options.plantTest) return plantExperiments(gpu,options.capture);
     if (options.socialTest) return socialExperiments(gpu,options.capture);
@@ -600,7 +636,7 @@ int headless(al::Gpu& gpu, const Options& options) {
     if (!options.trace.empty()) {
         trace.open(options.trace);
         if (!trace) throw std::runtime_error("failed to open trace CSV");
-        trace<<"tick,seconds,feed_rate,mean_speed,activator,inhibitor,energy,activity,field_fuel,seed_translation_speed,seed_deformation_speed,seed_radius,seed_aspect,body_count,largest_body,population,biomass,births,deaths,mutations,genotypes,max_generation,detritus,injected,lineage_1,lineage_2,lineage_3,lineage_4,cross_family_contacts,feeding_effort,movement_effort,support_effort,within_body_variation,edge_feeding,core_feeding,mean_abs_flux,regulatory_genotypes,field_plants,plant_production,grazed,mean_intake,mean_growth,growing_patches,foraging_alignment,body_radius,bond_edges,branch_points,mean_bond_strain\n"<<std::setprecision(9);
+        trace<<"tick,seconds,feed_rate,mean_speed,activator,inhibitor,energy,activity,field_fuel,seed_translation_speed,seed_deformation_speed,seed_radius,seed_aspect,body_count,largest_body,population,biomass,births,deaths,mutations,genotypes,max_generation,detritus,injected,lineage_1,lineage_2,lineage_3,lineage_4,cross_family_contacts,feeding_effort,movement_effort,support_effort,within_body_variation,edge_feeding,core_feeding,mean_abs_flux,regulatory_genotypes,field_plants,plant_production,grazed,mean_intake,mean_growth,growing_patches,foraging_alignment,body_radius,bond_edges,branch_points,mean_bond_strain,neural_cells,neural_paid,neural_memory\n"<<std::setprecision(9);
         traceSample(trace,gpu,0,params,lastSample,lastSampleTick);
     }
     const auto start=std::chrono::steady_clock::now();
@@ -658,9 +694,13 @@ int headless(al::Gpu& gpu, const Options& options) {
         std::ofstream csv(options.dump);
         csv<<"id,species,x,y,vx,vy,activator,inhibitor,membrane,density,polarity_x,polarity_y,energy,activity,tension,biomass,starvation,genome,parent_id,generation,feeding_effort,movement_effort,support_effort,energy_flux,regulatory_genome,intake,growth,sensed_food,foraging_alignment,bond_count,bond_strain,bond_frame";
         for (unsigned i=0;i<BondSlots;++i) csv<<",bond_"<<i<<",rest_"<<i<<",angle_"<<i;
+        csv<<",controller,neural_active,neural_tick,neural_paid";
+        for (unsigned i=0;i<4;++i) csv<<",memory_"<<i<<",action_"<<i<<",neural_role_"<<i;
         csv<<'\n'<<std::setprecision(9);
         for (const auto& p : state) { csv<<p.id<<','<<p.species<<','<<p.x<<','<<p.y<<','<<p.vx<<','<<p.vy<<','<<p.activator<<','<<p.inhibitor<<','<<p.membrane<<','<<p.density<<','<<p.polarityX<<','<<p.polarityY<<','<<p.energy<<','<<p.activity<<','<<p.tension<<','<<p.biomass<<','<<p.starvation<<','<<p.genome<<','<<p.parentId<<','<<p.generation<<','<<p.feeding<<','<<p.movement<<','<<supportEffort(p)<<','<<p.energyFlux<<','<<p.regulatoryGenome<<','<<p.intake<<','<<p.growth<<','<<p.food<<','<<p.foraging<<','<<p.bondCount<<','<<p.bondStrain<<','<<p.bondFrame;
             for (unsigned i=0;i<BondSlots;++i) csv<<','<<p.bonds[i]<<','<<p.bondLengths[i]<<','<<p.bondAngles[i];
+            csv<<','<<p.controller<<','<<neuralActive(p,params)<<','<<p.neuralTicks<<','<<p.neuralPaid;
+            for (unsigned i=0;i<4;++i) csv<<','<<p.neuralMemory[i]<<','<<p.neuralActions[i]<<','<<p.neuralRoles[i];
             csv<<'\n';
         }
         csv.close(); if (!csv) throw std::runtime_error("failed to write state CSV");
@@ -763,6 +803,9 @@ int interactive(al::Gpu& gpu, SDL_Window* window, const Options& options) {
         case Action::Energy: state.mode=4; state.infoOpen=false; break;
         case Action::Nutrients: state.mode=5; state.infoOpen=false; break;
         case Action::Roles: state.mode=6; state.infoOpen=false; break;
+        case Action::Neural:
+            if (state.parameters.structure) state.parameters.neural=!state.parameters.neural;
+            break;
         case Action::Structure:
             if (state.parameters.structure) {
                 const bool on=state.parameters.bondStrength>0 || state.parameters.bendStrength>0;
@@ -834,6 +877,7 @@ int interactive(al::Gpu& gpu, SDL_Window* window, const Options& options) {
                 case SDLK_6: act(Action::Ecosystem); break;
                 case SDLK_7: act(Action::Tissue); break;
                 case SDLK_B: act(Action::Structure); break;
+                case SDLK_U: act(Action::Neural); break;
                 case SDLK_V: state.mode=(state.mode+1)%7; state.infoOpen=false; break;
                 case SDLK_L: state.mode=6; state.infoOpen=false; break;
                 case SDLK_P: act(Action::Plants); break;

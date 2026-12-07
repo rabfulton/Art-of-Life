@@ -89,7 +89,7 @@ Parameters parametersFor(Preset preset) {
         p.targetDensity=6; p.pressure=1; p.pursuit=.8f; p.contraction=.12f;
         p.growthRate=.08f; p.growthReserve=.65f;
         p.maintenance=.012f; p.motionCost=.003f; p.signalCost=.002f; p.deathDelay=35;
-        p.plantRefuge=.4f;
+        p.plantRefuge=.4f; p.controllers=defaultControllers();
     }
     return p;
 }
@@ -168,6 +168,12 @@ void validateParameters(const Parameters& p) {
         throw std::invalid_argument("differentiation and sharing require ecological tissue and bounded rates");
     if (!bounded(p.plantGrowth,0,4) || !bounded(p.plantSpread,0,2) || !bounded(p.growthReserve,0,1) || !bounded(p.plantRefuge,0,2) ||
         (p.vegetation && !p.ecology)) throw std::invalid_argument("invalid vegetation or growth reserve parameters");
+    if (!bounded(p.neuralCost,0,.1f) || (p.neural && (!p.structure || !p.controllers || p.controllers->empty() || p.controllers->size()>MaxControllers)))
+        throw std::invalid_argument("neural control requires structural tissue and a bounded controller library");
+    if (p.controllers) {
+        if (p.controllers->empty() || p.controllers->size()>MaxControllers) throw std::invalid_argument("controller library must contain 1..16 programs");
+        for (const auto& program:*p.controllers) validateController(program);
+    }
     if (!bounded(p.bondStrength,0,10) || !bounded(p.bendStrength,0,30) || !bounded(p.bondBreak,1.2f,6) ||
         (p.structure && (!p.ecology || !p.morphogenesis))) throw std::invalid_argument("invalid structural tissue parameters");
     if (!bounded(p.pursuit,0,4) || (p.pursuit>0 && (!p.ecology || !p.morphogenesis)))
@@ -189,6 +195,12 @@ void validateParticles(const std::vector<Particle>& particles,bool allowEmpty) {
                 std::find(p.bonds.begin(),p.bonds.begin()+i,p.bonds[i])!=p.bonds.begin()+i)
                 throw std::invalid_argument("invalid structural connection");
         }
+        if (p.neuralTicks>=NeuralPeriod || !std::isfinite(p.neuralPaid) || p.neuralPaid<0 || p.neuralPaid>.10001f)
+            throw std::invalid_argument("invalid neural clock or work diagnostic");
+        for (unsigned i=0;i<4;++i) if (!std::isfinite(p.neuralMemory[i]) || std::abs(p.neuralMemory[i])>1.00001f ||
+            !std::isfinite(p.neuralActions[i]) || std::abs(p.neuralActions[i])>1.00001f ||
+            !std::isfinite(p.neuralRoles[i]) || std::abs(p.neuralRoles[i])>1.00001f)
+            throw std::invalid_argument("invalid neural state or action");
         const std::array<std::pair<const char*,float>,6> regulatory{{
             {"activator",p.activator},{"inhibitor",p.inhibitor},{"membrane",p.membrane},{"energy",p.energy},{"activity",p.activity},{"tension",p.tension}}};
         for (const auto& [name,value] : regulatory)
@@ -246,8 +258,10 @@ Particle develop(Particle p, const Perception& s, const Parameters& params, Food
     p.membrane=std::clamp(p.membrane+TickDt*work*params.response*(smooth(.12f,.38f,exposure)-p.membrane),0.0f,1.0f);
     // Building contractile stress requires paid work. Existing stress releases
     // passively, with finite memory rather than switching each budget tick.
-    const float target=params.contraction>0 ? work*p.activator : 0;
+    const bool controlled=neuralActive(p,params);
+    const float target=params.contraction>0 ? work*(controlled ? .5f*(1+p.neuralActions[2]) : p.activator) : 0;
     p.tension=std::clamp(p.tension+TickDt*2*(target-p.tension),0.0f,1.0f);
+    if (controlled && params.signals) p.activator=std::clamp(p.activator+TickDt*work*.2f*p.neuralRoles[3],0.0f,1.0f);
     p.density=s.density;
     const float anisotropy=params.ecology ? .05f+.95f*traits(p.genome).elongation : params.anisotropy;
     const float edge=std::max(0.0f,1-anisotropy)*p.membrane*(params.active ? .15f : 1.0f);
@@ -257,13 +271,17 @@ Particle develop(Particle p, const Perception& s, const Parameters& params, Food
     const float py=p.polarityY+TickDt*work*params.alignment*(s.polarityY-p.polarityY+edge*s.outwardY/std::max(outLength,1e-5f)+params.chemotaxis*seeking*food.gradientY);
     const float length=std::hypot(px,py);
     if (length>1e-5f) { p.polarityX=px/length; p.polarityY=py/length; }
-    if (params.vegetation && gradient>1e-6f) {
+    if (!controlled && params.vegetation && gradient>1e-6f) {
         // Bounded angular steering can turn around from an exactly opposite
         // heading; normalizing a vector sum alone gets stuck in that case.
         const float angle=std::atan2(p.polarityX*food.gradientY-p.polarityY*food.gradientX,
             p.polarityX*food.gradientX+p.polarityY*food.gradientY);
         const float limit=TickDt*work*params.chemotaxis*(.25f+1.75f*(1-p.energy))*gradient/std::sqrt(gradient*gradient+.01f);
         const float turn=std::clamp(angle,-limit,limit),c=std::cos(turn),sine=std::sin(turn),oldX=p.polarityX;
+        p.polarityX=c*oldX-sine*p.polarityY; p.polarityY=sine*oldX+c*p.polarityY;
+    }
+    if (controlled) {
+        const float turn=3*TickDt*work*p.neuralActions[0],c=std::cos(turn),sine=std::sin(turn),oldX=p.polarityX;
         p.polarityX=c*oldX-sine*p.polarityY; p.polarityY=sine*oldX+c*p.polarityY;
     }
     p.food=food.concentration;
@@ -362,21 +380,24 @@ std::vector<Particle> step(const std::vector<Particle>& particles, const Paramet
         float ax=0,ay=0;
         neighbours(i,[&](std::size_t j) { if (i!=j) accumulate(particles[i],particles[j],params,ax,ay,perception[i],perception[j]); });
         Particle p=transported[i];
+        const auto food=resources && params.energyEnabled ? sampleFood(*resources,p.x,p.y,params.vegetation) : FoodSample{.5f,0,0};
+        const auto neural=proposeController(p,perception[i],params,food);
         if (params.structure) updateStructure(p,cells,params,ax,ay);
+        if (neuralActive(p,params)) { p.neuralActions=neural.actions; p.neuralRoles=neural.roles; }
         p.intake=p.growth=p.food=p.foraging=0;
         const float effort=params.differentiation ? .15f+2.55f*p.movement : 1;
         const float pursuit=params.pursuit*(.5f+.5f*traits(p.genome).motility)*effort;
         const float chaseX=pursuit*perception[i].chaseX,chaseY=pursuit*perception[i].chaseY;
         if (params.energyEnabled) metabolize(p,params,(*resources)[resourceIndex(p.x,p.y)],std::hypot(chaseX,chaseY));
+        commitController(p,params,neural);
         ax+=p.activity*chaseX; ay+=p.activity*chaseY;
         if (params.morphogenesis) {
-            const auto food=resources && params.energyEnabled ? sampleFood(*resources,p.x,p.y,params.vegetation) : FoodSample{.5f,0,0};
             p=develop(p,perception[i],params,food);
             // The old allocation paid this tick's work; the new allocation takes
             // effect on the next tick, keeping propulsion and its bill aligned.
             const float work=(params.energyEnabled ? p.activity : 1)*
                 (params.differentiation ? .15f+2.55f*p.movement : 1);
-            const float motility=params.motility*(params.ecology ? .1f+2*traits(p.genome).motility : 1);
+            const float motility=params.motility*(params.ecology ? .1f+2*traits(p.genome).motility : 1)*neuralMotor(p,params);
             ax+=work*motility*p.activator*p.polarityX;
             ay+=work*motility*p.activator*p.polarityY;
             differentiate(p,params,food);

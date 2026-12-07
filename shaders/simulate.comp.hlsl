@@ -5,31 +5,11 @@
 [[vk::binding(3, 0)]] StructuredBuffer<Perception> perception : register(t3, space0);
 [[vk::binding(4, 0)]] StructuredBuffer<ResourceCell> resources : register(t4, space0);
 [[vk::binding(5, 0)]] StructuredBuffer<uint2> idMap : register(t5, space0);
+[[vk::binding(6, 0)]] StructuredBuffer<NeuralProposal> proposals : register(t6, space0);
 [[vk::binding(0, 1)]] RWStructuredBuffer<Particle> output : register(u0, space1);
 [[vk::binding(0, 2)]] cbuffer Sim : register(b0, space2) { SIM_UNIFORMS };
 #include "structure.hlsl"
-float foodAt(int2 cell) {
-    cell=(cell+int2(64,40))%int2(64,40);
-    ResourceCell c=resources[cell.x+cell.y*64];
-    return habitat.x!=0 ? c.plants/8 : c.fuel/feeding.z;
-}
-float foodSample(float2 position) {
-    position-=floor(position/world.xy)*world.xy;
-    float2 grid=position/16-.5;
-    int2 cell=int2(floor(grid)); float2 t=frac(grid);
-    return lerp(lerp(foodAt(cell),foodAt(cell+int2(1,0)),t.x),
-        lerp(foodAt(cell+int2(0,1)),foodAt(cell+int2(1,1)),t.x),t.y);
-}
-float3 sampleFood(float2 position) {
-    float2 grid=position/world.xy*float2(64,40)-.5;
-    int2 cell=int2(floor(grid));
-    float2 t=frac(grid);
-    float a=foodAt(cell),b=foodAt(cell+int2(1,0)),c=foodAt(cell+int2(0,1)),d=foodAt(cell+int2(1,1));
-    float3 result=float3(lerp(lerp(a,b,t.x),lerp(c,d,t.x),t.y),lerp(b-a,d-c,t.y),lerp(c-a,d-b,t.x));
-    if (habitat.x!=0) result.yz=float2(foodSample(position+float2(48,0))-foodSample(position-float2(48,0)),
-        foodSample(position+float2(0,48))-foodSample(position-float2(0,48)));
-    return result;
-}
+#include "food.hlsl"
 [numthreads(128, 1, 1)]
 void main(uint3 tid : SV_DispatchThreadID) {
     uint id = tid.x;
@@ -93,6 +73,10 @@ void main(uint3 tid : SV_DispatchThreadID) {
     // Earlier placement reproduced device loss on NVIDIA 615.71.09 in long runs.
     float2 socialForce=0;
     if (development.w>0) socialForce=development.w*(.5+.5*gp.y)*movementEffort*perception[id].transport.yz;
+    bool controlled=controllerActive(p,controllerSettings);
+    NeuralProposal neural=(NeuralProposal)0;
+    if (controlled) { neural=proposals[id]; p.neuralActions=neural.actions; p.neuralRoles=neural.roles; }
+    float motor=controlled ? .75*(1+p.neuralActions.y) : 1;
     float work=1;
     p.feedingStats=0;
     if (feeding.y!=0) {
@@ -102,13 +86,19 @@ void main(uint3 tid : SV_DispatchThreadID) {
         float maintenance=energetics.y*world.w*(ecology ? p.life.x*(.6+1.3*gp.z) : 1);
         float paidMaintenance=min(available,maintenance); available-=paidMaintenance;
         float chemical=regulation.w!=0 ? dot(p.state.xy,p.state.xy) : 0;
-        float motility=regulation.z*(ecology ? .1+2*gp.y : 1)*movementEffort;
+        float motility=regulation.z*(ecology ? .1+2*gp.y : 1)*movementEffort*motor;
         float specialization=differentiated ? energetics.y*.4*p.life.x*(p.allocation.x+.5*supportEffort(p)) : 0;
-        float cost=world.w*(energetics.z*(.5+chemical)+energetics.w*(dot(p.motion.zw,p.motion.zw)/(dynamics.z*dynamics.z)+motility+length(socialForce)+behavior.x*p.state.x*p.state.x)+specialization);
+        float contraction=controlled ? .5*(1+p.neuralActions.z) : p.state.x;
+        float cost=world.w*(energetics.z*(.5+chemical)+energetics.w*(dot(p.motion.zw,p.motion.zw)/(dynamics.z*dynamics.z)+motility+length(socialForce)+behavior.x*contraction*contraction)+specialization+(controlled ? controllerSettings.y : 0));
         float paidWork=min(available,cost); available-=paidWork;
         work=saturate(paidFraction(paidMaintenance,maintenance)*paidFraction(paidWork,cost));
         p.polarity.z=saturate(available); p.polarity.w=work;
     }
+    if (controlled) {
+        p.neuralMemory=(uint(controllerSettings.w)&2)!=0 ? 0 : lerp(p.neuralMemory,neural.memory,work);
+        p.controllerMeta.y=p.controllerMeta.y>0 ? p.controllerMeta.y-1 : 5;
+        p.controllerWork.x=controllerSettings.y*work;
+    } else { p.controllerMeta.y=0; p.controllerWork.x=0; }
     force+=work*socialForce;
     if (counts.w!=0) {
         Perception s=perception[id];
@@ -123,8 +113,9 @@ void main(uint3 tid : SV_DispatchThreadID) {
             p.state.y=saturate(p.state.y+world.w*((behavior.z!=0 ? .5 : 3)*regulation.x*(s.chemical.z-p.state.y)+work*(behavior.z!=0 ? .2 : .25)*regulation.y*(p.state.x-p.state.y)));
         }
         p.state.z=saturate(p.state.z+world.w*work*regulation.y*(smoothstep(.12,.38,exposure)-p.state.z));
-        float tensionTarget=behavior.x>0 ? work*p.state.x : 0;
+        float tensionTarget=behavior.x>0 ? work*(controlled ? .5*(1+p.neuralActions.z) : p.state.x) : 0;
         p.tension=saturate(p.tension+world.w*2*(tensionTarget-p.tension));
+        if (controlled && regulation.w!=0) p.state.x=saturate(p.state.x+world.w*work*.2*p.neuralRoles.w);
         p.state.w=s.chemical.x;
         float anisotropy=ecology ? .05+.95*gp.x : mechanics.z;
         float edge=max(0.0,1-anisotropy)*p.state.z*(behavior.z!=0 ? .15 : 1);
@@ -132,25 +123,34 @@ void main(uint3 tid : SV_DispatchThreadID) {
         float seeking=habitat.x!=0 ? 0 : 1;
         float2 polarity=p.polarity.xy+world.w*work*mechanics.w*(s.geometry.zw-p.polarity.xy+edge*s.geometry.xy/max(length(s.geometry.xy),1e-5)+behavior.y*seeking*food.yz);
         if (length(polarity)>1e-5) p.polarity.xy=normalize(polarity);
-        if (habitat.x!=0 && gradient>1e-6) {
+        if (!controlled && habitat.x!=0 && gradient>1e-6) {
             float angle=atan2(p.polarity.x*food.z-p.polarity.y*food.y,dot(p.polarity.xy,food.yz));
             float limit=world.w*work*behavior.y*(.25+1.75*(1-p.polarity.z))*gradient/sqrt(gradient*gradient+.01);
             float turn=clamp(angle,-limit,limit),c=cos(turn),s=sin(turn);
             p.polarity.xy=float2(c*p.polarity.x-s*p.polarity.y,s*p.polarity.x+c*p.polarity.y);
         }
+        if (controlled) {
+            float turn=3*world.w*work*p.neuralActions.x,c=cos(turn),sn=sin(turn);
+            p.polarity.xy=float2(c*p.polarity.x-sn*p.polarity.y,sn*p.polarity.x+c*p.polarity.y);
+        }
         p.feedingStats.z=food.x;
         p.feedingStats.w=gradient>1e-6 ? clamp(dot(p.polarity.xy,food.yz)/gradient,-1.0,1.0) : 0;
-        force+=work*regulation.z*(ecology ? .1+2*gp.y : 1)*movementEffort*p.state.x*p.polarity.xy;
+        force+=work*regulation.z*(ecology ? .1+2*gp.y : 1)*movementEffort*motor*p.state.x*p.polarity.xy;
         if (differentiated) {
+            if (controlled) {
+                float feed=.05+.475*(1+p.neuralRoles.y),move=.05+.475*(1+p.neuralRoles.z);
+                p.allocation+=min(1.0,world.w*development.z*work)*(float2(feed,move)/(feed+move+.5)-p.allocation);
+            } else {
             float4 rg=traits(p.regulatoryGenome);
             float feed=max(.08,.65+1.2*(rg.x-.5)+2.4*rg.z*(p.state.z-.5)+.45*(1-p.polarity.z)+.2*food.x);
             float move=max(.08,.55+1.2*(rg.y-.5)+2.4*rg.w*(p.state.x-p.state.y)+.35*p.polarity.z);
             float support=.35+.75*(1-p.state.z)+.3*p.state.y;
             p.allocation+=min(1.0,world.w*development.z*work)*(float2(feed,move)/(feed+move+support)-p.allocation);
+            }
         }
     }
     if (ecology) {
-        float opportunity=structural.w>=0 ? smoothstep(.1,.35,p.feedingStats.z) : 1;
+        float opportunity=(structural.w>=0 ? smoothstep(.1,.35,p.feedingStats.z) : 1)*(controlled ? .5*(1+p.neuralRoles.x) : 1);
         float growth=min(max(0.0,2-p.life.x),min(lifecycle.x*world.w*work*opportunity,max(0.0,p.polarity.z-habitat.w)));
         p.life.x+=growth; p.polarity.z=max(0.0,p.polarity.z-growth);
         p.feedingStats.y=growth/world.w;

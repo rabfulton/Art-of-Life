@@ -15,6 +15,7 @@ void main(uint3 tid : SV_DispatchThreadID) {
             Particle child=p;
             uint id; InterlockedAdd(stats[0].nextId,1,id);
             child.tags.y=id; child.parentId=p.tags.y; child.generation=p.generation+1;
+            child.controllerMeta.y=0; child.controllerWork.x=0;
             child.feedingStats.xy=0; child.energyFlux=0;
             uint h=hash(id^p.genome^(stats[0].tick*0x9e3779b9));
             if ((h&65535)/65536.0<lifecycle.z) {
@@ -30,7 +31,7 @@ void main(uint3 tid : SV_DispatchThreadID) {
             p.life.x*=.5; child.life.x=p.life.x;
             p.polarity.z=(p.polarity.z-.04)*.5; child.polarity.z=p.polarity.z;
             float2 offset=.9*sqrt(p.life.x)*p.polarity.xy;
-            if (structural.w>=0) attachDaughter(p,child);
+            if (structural.w>=0) attachDaughter(p,child,controllerActive(p,controllerSettings));
             else { child.motion.xy=p.motion.xy+offset; p.motion.xy-=offset; }
             child.motion.xy-=floor(child.motion.xy/world.xy)*world.xy;
             p.motion.xy-=floor(p.motion.xy/world.xy)*world.xy;

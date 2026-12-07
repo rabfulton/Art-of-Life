@@ -9,7 +9,7 @@ maintenance and active work; particle/body hover inspection and translucent stai
 rendering are implemented. See [ENERGY_AND_INSPECTION.md](ENERGY_AND_INSPECTION.md).
 Food-funded growth, local patch reproduction, starvation, recycling and inherited
 four-trait genomes with mutation are now implemented in the Ecosystem environment.
-See [ECOSYSTEM.md](ECOSYSTEM.md). Permeability barriers, persistent bonds, and
+See [ECOSYSTEM.md](ECOSYSTEM.md). Permeability barriers and
 explicit whole-organism replication remain future work. CPU
 reference, shader layouts, Vulkan compute, and offscreen views are validated on
 the native NVIDIA RTX 3060 Ti (driver 615.71.09).
@@ -30,9 +30,13 @@ see [PLANTS_AND_FORAGING.md](PLANTS_AND_FORAGING.md), and
 [PURSUIT_AND_REGROWTH.md](PURSUIT_AND_REGROWTH.md) for slower food recovery and
 energy-funded collective chasing. Persistent connections, angular memory and
 directional division are implemented in the experimental Tissue environment;
-see [STRUCTURAL_TISSUE.md](STRUCTURAL_TISSUE.md). Next research milestones include
-local neural developmental controllers, body-level reproduction/ancestry,
-held-out adaptive-advantage experiments,
+see [STRUCTURAL_TISSUE.md](STRUCTURAL_TISSUE.md). Shared recurrent programs,
+cell-local memory and an offline GPU genetic search are now implemented;
+[NEURAL_CONTROLLERS.md](NEURAL_CONTROLLERS.md) records evolved food navigation and
+sensing/memory/actuation controls. The first task shows a sensing advantage,
+without a memory advantage or evolved anatomy. Next research milestones include
+funded body-level propagules and program inheritance, temporal and developmental
+fitness tasks, held-out adaptive-advantage experiments,
 predation/other resource strategies, checkpoints and specimen discovery tools.
 
 ## Purpose

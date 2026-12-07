@@ -46,8 +46,9 @@ struct alignas(16) SimUniforms {
     std::array<float,4> development;
     std::array<float,4> habitat;
     std::array<float,4> structural;
+    std::array<float,4> controller;
 };
-static_assert(sizeof(SimUniforms) == 272);
+static_assert(sizeof(SimUniforms) == 288);
 constexpr unsigned UiCapacity = 4 * 1024 * 1024;
 }
 
@@ -69,17 +70,19 @@ Gpu::Gpu(SDL_Window* window, bool debug)
     heads_ = buffer(static_cast<unsigned>((WorldWidth / 4) * (WorldHeight / 4)) * sizeof(Uint32),
         SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE);
     social_=buffer(sizeof(SocialField),SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE);
+    programs_=buffer(sizeof(ControllerProgram),SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ);
     uiBuffer_ = buffer(UiCapacity, SDL_GPU_BUFFERUSAGE_VERTEX);
     uiUpload_ = transfer(UiCapacity, SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD);
     clear_ = compute("clear.comp", 0, 3);
     index_ = compute("index.comp", 1, 4);
     perceive_ = compute("perceive.comp", 4, 1);
+    neural_=compute("neural.comp",4,1);
     transport_ = compute("transport.comp",4,1);
     supply_ = compute("resources.comp",0,1);
     plants_=compute("plants.comp",1,1);
     demand_ = compute("demand.comp",1,1);
     allocate_ = compute("allocate.comp",0,1);
-    simulate_ = compute("simulate.comp", 6, 1);
+    simulate_ = compute("simulate.comp", 7, 1);
     ecologyReset_=compute("ecology_reset.comp",0,2);
     ecologyClassify_=compute("ecology_classify.comp",0,3);
     ecologyScatter_=compute("ecology_scatter.comp",1,2);
@@ -226,6 +229,7 @@ void Gpu::seed(const std::vector<Particle>& state, bool resetEnvironment,unsigne
     auto p0 = buffer(size, SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE | SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
     auto p1 = buffer(size, SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE | SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
     auto links = buffer(slots * sizeof(Uint32), SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE);
+    proposals_=buffer(slots*sizeof(NeuralProposal),SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE);
     auto perception = buffer(slots * sizeof(Perception), SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE);
     auto upload = transfer(size+sizeof(ResourceField)+sizeof(EcologyStats), SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD);
     void* mapped = checked(SDL_MapGPUTransferBuffer(device_.get(), upload.get(), false), "map particle upload");
@@ -262,6 +266,17 @@ void Gpu::encodeTicks(SDL_GPUCommandBuffer* cmd, unsigned ticks, const Parameter
     validateParameters(params);
     if (params.ecology!=ecology_) throw std::logic_error("ecological state requires matching slot allocation");
     if (count_ == 0) throw std::logic_error("seed the simulation before advancing");
+    if (params.controllers && uploadedControllers_!=params.controllers) {
+        const auto bytes=static_cast<unsigned>(params.controllers->size()*sizeof(ControllerProgram));
+        auto programBuffer=buffer(bytes,SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ);
+        auto upload=transfer(bytes,SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD);
+        auto* mapped=checked(SDL_MapGPUTransferBuffer(device_.get(),upload.get(),false),"map controller programs");
+        std::memcpy(mapped,params.controllers->data(),bytes); SDL_UnmapGPUTransferBuffer(device_.get(),upload.get());
+        auto* copy=SDL_BeginGPUCopyPass(cmd);
+        SDL_GPUTransferBufferLocation src{upload.get(),0}; SDL_GPUBufferRegion dst{programBuffer.get(),0,bytes};
+        SDL_UploadToGPUBuffer(copy,&src,&dst,false); SDL_EndGPUCopyPass(copy);
+        programs_=std::move(programBuffer); uploadedControllers_=params.controllers;
+    }
     const unsigned nx = static_cast<unsigned>(WorldWidth / params.radius), ny = static_cast<unsigned>(WorldHeight / params.radius);
     const SimUniforms uniform{{count_,nx,ny,params.morphogenesis ? 1u : 0u}, {WorldWidth,WorldHeight,params.radius,TickDt},
         {params.strength,std::exp(-params.friction * TickDt),params.maxSpeed,params.repulsion}, params.attraction,
@@ -274,7 +289,9 @@ void Gpu::encodeTicks(SDL_GPUCommandBuffer* cmd, unsigned ticks, const Parameter
         {params.decayRate,params.mineralization,0,0},
         {params.differentiation ? 1.0f : 0.0f,params.sharingRate,params.roleResponse,params.pursuit},
         {params.vegetation ? 1.0f : 0.0f,params.plantGrowth,params.plantSpread,params.growthReserve},
-        {params.bondStrength,params.bendStrength,params.bondBreak,params.structure ? static_cast<float>(std::bit_ceil(count_*2u)-1) : -1.0f}};
+        {params.bondStrength,params.bendStrength,params.bondBreak,params.structure ? static_cast<float>(std::bit_ceil(count_*2u)-1) : -1.0f},
+        {params.neural ? 1.0f : 0.0f,params.neuralCost,params.controllers ? static_cast<float>(params.controllers->size()) : 0.0f,
+         static_cast<float>((params.blindController ? 1 : 0)|(params.noNeuralMemory ? 2 : 0)|(params.noNeuralActuation ? 4 : 0))}};
     for (unsigned tick = 0; tick < ticks; ++tick) {
         SDL_PushGPUComputeUniformData(cmd, 0, &uniform, sizeof(uniform));
         SDL_GPUStorageBufferReadWriteBinding headBinding{heads_.get(),false,0,0,0};
@@ -338,10 +355,18 @@ void Gpu::encodeTicks(SDL_GPUCommandBuffer* cmd, unsigned ticks, const Parameter
             SDL_DispatchGPUCompute(energyPass,(ResourceCount+127)/128,1,1);
             SDL_EndGPUComputePass(energyPass);
         }
+        if (params.neural) {
+            SDL_GPUStorageBufferReadWriteBinding proposalBinding{proposals_.get(),false,0,0,0};
+            auto* neuralPass=SDL_BeginGPUComputePass(cmd,nullptr,0,&proposalBinding,1);
+            SDL_BindGPUComputePipeline(neuralPass,neural_.get());
+            std::array<SDL_GPUBuffer*,4> inputs{state,perception_.get(),resources_.get(),programs_.get()};
+            SDL_BindGPUComputeStorageBuffers(neuralPass,0,inputs.data(),4);
+            SDL_DispatchGPUCompute(neuralPass,(count_+127)/128,1,1); SDL_EndGPUComputePass(neuralPass);
+        }
         SDL_GPUStorageBufferReadWriteBinding outBinding{particles_[1 - current_].get(),false,0,0,0};
         pass = SDL_BeginGPUComputePass(cmd, nullptr, 0, &outBinding, 1);
         SDL_BindGPUComputePipeline(pass, simulate_.get());
-        std::array<SDL_GPUBuffer*,6> read{state,heads_.get(),links_.get(),perception_.get(),resources_.get(),idTable_.get()};
+        std::array<SDL_GPUBuffer*,7> read{state,heads_.get(),links_.get(),perception_.get(),resources_.get(),idTable_.get(),proposals_.get()};
         SDL_BindGPUComputeStorageBuffers(pass, 0, read.data(), static_cast<Uint32>(read.size()));
         SDL_DispatchGPUCompute(pass, (count_ + 127) / 128, 1, 1);
         SDL_EndGPUComputePass(pass);

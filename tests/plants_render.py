@@ -26,9 +26,12 @@ def capture(mode, visible=True, theme="dark"):
 for theme in ("dark","light"):
     shown=capture("microscope",True,theme); hidden=capture("microscope",False,theme)
     changed=sum(a!=b for a,b in zip(shown,hidden))
-    green=sum(g>r+8 and g>b+8 for r,g,b in shown)
-    assert changed>1000 and green>1000,(theme,"plant display missing",changed,green)
-    print(f"PASS: {theme} plant granules, {changed} changed pixels / {green} green pixels")
+    plant_pixels=[a for a,b in zip(shown,hidden) if a!=b]
+    assert changed>1000,(theme,"plant display missing",changed)
+    if theme=="dark":
+        bright=sum(max(p)>100 for p in plant_pixels)
+        assert bright<len(plant_pixels)*.05,("plant backdrop dominates foreground",bright,len(plant_pixels))
+    print(f"PASS: {theme} muted plant granules, {changed} changed pixels")
 assert capture("density",True)==capture("density",False),"plant backdrop changed Density"
 assert capture("nutrients",True)==capture("nutrients",False),"hiding backdrop hid plants from diagnostic map"
 print("PASS: plant backdrop toggle, invariant consumer Density and always-visible food map")

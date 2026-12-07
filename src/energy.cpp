@@ -123,9 +123,10 @@ EnergyBudget metabolize(Particle& p, const Parameters& params, const ResourceCel
     budget.maintenance=std::min(available,maintenance); available-=budget.maintenance;
     const float chemical=params.signals ? (p.activator*p.activator+p.inhibitor*p.inhibitor) : 0;
     const float effort=params.differentiation ? .15f+2.55f*p.movement : 1;
-    const float motility=params.motility*(params.ecology ? .1f+2*g.motility : 1)*effort;
+    const float motility=params.motility*(params.ecology ? .1f+2*g.motility : 1)*effort*neuralMotor(p,params);
     const float specialization=params.differentiation ? params.maintenance*.4f*p.biomass*(p.feeding+.5f*supportEffort(p)) : 0;
-    const float work=TickDt*(params.signalCost*(.5f+chemical)+params.motionCost*((p.vx*p.vx+p.vy*p.vy)/(params.maxSpeed*params.maxSpeed)+motility+pursuitEffort+params.contraction*p.activator*p.activator)+specialization);
+    const float contraction=neuralActive(p,params) ? .5f*(1+p.neuralActions[2]) : p.activator;
+    const float work=TickDt*(params.signalCost*(.5f+chemical)+params.motionCost*((p.vx*p.vx+p.vy*p.vy)/(params.maxSpeed*params.maxSpeed)+motility+pursuitEffort+params.contraction*contraction*contraction)+specialization+(neuralActive(p,params) ? params.neuralCost : 0));
     budget.work=std::min(available,work); available-=budget.work;
     p.activity=std::clamp(paidFraction(budget.maintenance,maintenance)*paidFraction(budget.work,work),0.0f,1.0f);
     p.energy=std::clamp(available,0.0f,1.0f);

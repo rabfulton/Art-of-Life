@@ -20,6 +20,12 @@ float transportWeight(const Particle& p,const Particle& q,const Parameters& para
 
 void differentiate(Particle& p,const Parameters& params,FoodSample food) {
     if (!params.ecology || !params.differentiation) return;
+    if (neuralActive(p,params)) {
+        const float f=.05f+.475f*(1+p.neuralRoles[1]),m=.05f+.475f*(1+p.neuralRoles[2]);
+        const float rate=std::min(1.0f,TickDt*params.roleResponse*p.activity);
+        p.feeding+=rate*(f/(f+m+.5f)-p.feeding); p.movement+=rate*(m/(f+m+.5f)-p.movement);
+        return;
+    }
     const auto g=regulatoryTraits(p.regulatoryGenome);
     // Four inherited coefficients: feeding bias, movement bias, boundary gain,
     // and chemical gain. The local signals set effort, not a prescribed anatomy.

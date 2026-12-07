@@ -16,6 +16,11 @@ struct Particle {
     float bondLengths[8];
     float bondAngles[8];
     float4 structureState; // material frame angle, mean length strain, live degree, padding
+    float4 neuralMemory;
+    float4 neuralActions; // turn, motor, contraction, growth direction
+    float4 neuralRoles; // growth request, feeding, movement, signal
+    uint2 controllerMeta; // shared program ID, countdown
+    float2 controllerWork; // paid neural cost/s, padding
 };
 
 struct ResourceCell {
@@ -23,6 +28,9 @@ struct ResourceCell {
     float detritus; uint recycled; float injected; uint recycledFine;
     float plants; float grazed; float produced; float reserved;
 };
+struct ControllerProgram { float weights[360]; };
+struct NeuralProposal { float4 memory; float4 actions; float4 roles; };
+bool controllerActive(Particle p,float4 settings) { return settings.x>0 && p.controllerMeta.x<uint(settings.z); }
 struct SocialCell { uint weight; uint momentX; uint momentY; uint count; };
 struct EcologyStats {
     uint alive, parents, candidates, emitted;
@@ -78,7 +86,8 @@ struct Perception {
     float4 recycling; /* decay, mineralization, reserved, reserved */ \
     float4 development; /* differentiation enabled, energy sharing rate, role response, pursuit */ \
     float4 habitat; /* vegetation enabled, plant growth, plant spread, consumer retained reserve */ \
-    float4 structural; /* spring stiffness, angular stiffness, stretch limit, ID hash mask (-1 disables) */
+    float4 structural; /* spring stiffness, angular stiffness, stretch limit, ID hash mask (-1 disables) */ \
+    float4 controllerSettings; /* enabled, cost/s, program count, ablation flags */
 
 float2 periodicDelta(float2 d, float2 extent) {
     return d - floor(d / extent + 0.5) * extent;
@@ -89,18 +98,19 @@ uint bondDegree(Particle p) {
     for (uint i=0;i<8;++i) degree+=p.bonds[i]!=0xffffffff;
     return degree;
 }
-float growthHeading(Particle p) {
+float growthHeading(Particle p,bool controlled) {
+    float bias=controlled ? 1.04719755*p.neuralActions.w : 0;
     float2 sum=0; float first=0; uint degree=0;
     for (uint i=0;i<8;++i) if (p.bonds[i]!=0xffffffff) {
         sum+=float2(cos(p.bondAngles[i]),sin(p.bondAngles[i])); first=p.bondAngles[i]; ++degree;
     }
     if (!degree) return atan2(p.polarity.y,p.polarity.x);
-    if (degree==1) return p.structureState.x+first+3.14159265359+.35*(traits(p.genome).x-.5);
-    if (length(sum)<.05) return p.structureState.x+first+((p.tags.y&1)!=0 ? 1.57079632679 : -1.57079632679);
-    return p.structureState.x+atan2(-sum.y,-sum.x);
+    if (degree==1) return p.structureState.x+first+3.14159265359+.35*(traits(p.genome).x-.5)+bias;
+    if (length(sum)<.05) return p.structureState.x+first+((p.tags.y&1)!=0 ? 1.57079632679 : -1.57079632679)+bias;
+    return p.structureState.x+atan2(-sum.y,-sum.x)+bias;
 }
-void attachDaughter(inout Particle p,inout Particle child) {
-    float a=growthHeading(p); float2 d=2.5*float2(cos(a),sin(a));
+void attachDaughter(inout Particle p,inout Particle child,bool controlled) {
+    float a=growthHeading(p,controlled); float2 d=2.5*float2(cos(a),sin(a));
     child.motion.xy=p.motion.xy+d; p.motion.xy-=d;
     uint slot=0;
     for (uint i=0;i<8;++i) { child.bonds[i]=0xffffffff; child.bondLengths[i]=child.bondAngles[i]=0; }

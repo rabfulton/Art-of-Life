@@ -56,10 +56,10 @@ private:
     Resource<SDL_GPUDevice> device_;
     Resource<SDL_Window> claim_;
     SDL_Window* window_{};
-    Resource<SDL_GPUBuffer> particles_[2], heads_, links_, social_, idTable_, perception_, resources_, resourcesNext_, uiBuffer_;
+    Resource<SDL_GPUBuffer> particles_[2], heads_, links_, social_, idTable_, programs_, proposals_, perception_, resources_, resourcesNext_, uiBuffer_;
     Resource<SDL_GPUBuffer> ecologyStats_;
     Resource<SDL_GPUTransferBuffer> uiUpload_;
-    Resource<SDL_GPUComputePipeline> clear_, index_, perceive_, transport_, supply_, plants_, demand_, allocate_, simulate_;
+    Resource<SDL_GPUComputePipeline> clear_, index_, perceive_, neural_, transport_, supply_, plants_, demand_, allocate_, simulate_;
     Resource<SDL_GPUComputePipeline> ecologyReset_, ecologyClassify_, ecologyScatter_, ecologyFinish_;
     Resource<SDL_GPUTransferBuffer> statsDownload_;
     SDL_GPUFence* statsFence_{};
@@ -79,6 +79,7 @@ private:
     FrameMetrics frameMetrics_;
     int width_{}, height_{}, canvasWidth_{}, canvasHeight_{};
     unsigned inspectCapacity_{};
+    std::shared_ptr<const ControllerLibrary> uploadedControllers_;
     void encodeTicks(SDL_GPUCommandBuffer* cmd, unsigned ticks, const Parameters& params);
     void resize(int width, int height, int canvasWidth, int canvasHeight);
     Resource<SDL_GPUBuffer> buffer(unsigned size, SDL_GPUBufferUsageFlags usage);

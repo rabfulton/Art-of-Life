@@ -72,10 +72,10 @@ float3 plantBackground(float2 uv,float3 background,bool slide) {
         float r=length(local),aa=max(camera.z/image.x/(4*max(radius,1e-5)),.02);
         float cover=(1-smoothstep(1-aa*.5,1+aa*.5,r))*saturate(3.14159265/(aa*aa));
         float z=sqrt(max(0.0,1-r*r)),core=1-smoothstep(.55,.95,r);
-        float alpha=cover*(.75+.20*core);
-        float3 pigment=lerp(float3(.12,.52,.16),float3(.40,.80,.24),((h2>>8)&255)/255.0);
+        float alpha=cover*(.42+.14*core);
+        float3 pigment=lerp(float3(.16,.24,.22),float3(.34,.42,.33),((h2>>8)&255)/255.0);
         float light=.55+.45*saturate(dot(float3(local.x,-local.y,z),normalize(float3(-.4,.55,.8))));
-        float3 material=slide ? background*exp(-float3(.65,.18,.8)*(.35+.55*z)) : pigment*light;
+        float3 material=slide ? background*exp(-float3(.42,.30,.46)*(.35+.55*z)) : pigment*light;
         colour+=material*alpha; weight+=alpha; transmission*=1-alpha;
     }
     return lerp(background,colour/max(weight,1e-8),1-transmission);
@@ -96,7 +96,7 @@ float4 main(float4 position : SV_Position,float2 uv : TEXCOORD0) : SV_Target0 {
         float2 worldPos=camera.xy+(uv-.5)*camera.zw;
         float2 nutrients=nutrientField(worldPos);
         float food=saturate(nutrients.x),debris=1-exp(-nutrients.y*.3);
-        float3 field=float3(.008,.014,.025)+food*(habitat.x>.5 ? float3(.08,.34,.12) : float3(.018,.17,.14))+debris*float3(.27,.12,.035);
+        float3 field=float3(.008,.014,.025)+food*(habitat.x>.5 ? float3(.18,.26,.235) : float3(.12,.20,.24))+debris*float3(.24,.16,.12);
         color=volume(palette(d),t,field,false);
     } else if (image.z>3.5) {
         float energy=d.x/max(d.w,.0001);

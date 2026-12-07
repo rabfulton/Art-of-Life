@@ -63,9 +63,9 @@ EnvironmentInfo environmentInfo(Preset preset) {
         "LOOK FOR ELONGATION, BENDING AND CHANGING REGULATION. FOOD DEPLETION CAN SLOW ACTIVE CHANGES.",
         "MATERIAL CAN REARRANGE OR BE REMOVED BY WOUNDING. GROWTH, HEREDITY AND REPRODUCTION ARE FUTURE WORK."};
     case Preset::Tissue: return {
-        "CELLS RETAIN CONNECTION LENGTHS AND RELATIVE ANGLES. FOOD FUNDS DIRECTIONAL GROWTH. GRAZING LEAVES PROTECTED PLANT ROOTS.",
-        "FOLLOW BRANCHES AND FLEXIBLE CHAINS. B TOGGLES STRUCTURAL FORCES. D WOUNDS TISSUE; R RESEEDS. HOVER SHOWS LINKS AND STRAIN.",
-        "FOUNDERS ARE PROCEDURALLY CONSTRUCTED. DEVELOPMENT IS A LOCAL HAND-WRITTEN RULE. EVOLVED NEURAL CONTROL AND WHOLE-BODY REPRODUCTION FOLLOW."};
+        "PERSISTENT CONNECTIONS RETAIN CELL LENGTHS AND ANGLES. U ENABLES A LOCAL RECURRENT CONTROLLER. FOOD GATES GROWTH; GRAZING LEAVES ROOTSTOCK.",
+        "FOLLOW BRANCHES AND FEEDING PATHS. B TOGGLES ELASTIC FORCES. D WOUNDS TISSUE; R RESEEDS. HOVER SHOWS STRAIN AND NEURAL STATE.",
+        "CONSTRUCTED FOUNDERS. CONTROLLERS CAN EVOLVE IN THE FORAGING LAB. WHOLE-BODY REPRODUCTION AND OPEN-ENDED EVOLUTION ARE FUTURE WORK."};
     case Preset::Ecosystem: return {
         "PLANTS GROW SLOWLY AND SPREAD. PATCHES GRAZE, GROW AND DIVIDE. FOUNDER FAMILIES CHASE OR EVADE EACH OTHER WHILE RELATED MATERIAL COHERES.",
         "LOOK FOR TURNING GROUPS, CHASES AND GRAZED CLEARINGS. C TOGGLES CHASING; Q MAPS PLANTS; P HIDES THEIR BACKDROP. HOVER FOR INTAKE AND GROWTH.",
@@ -188,7 +188,7 @@ void Overlay::information(const UiState& s) {
         std::snprintf(buffer,sizeof(buffer),"PLANT GROWTH %.2f / SPREAD %.2f",s.parameters.plantGrowth,s.parameters.plantSpread);
         y=wrappedText(left,y,column,buffer,light,scale);
         std::snprintf(buffer,sizeof(buffer),"ROLES %s / SHARE %.0f / CHASE %.1f",s.parameters.differentiation ? "ON" : "OFF",s.parameters.sharingRate,s.parameters.pursuit);
-        if (s.parameters.structure) std::snprintf(buffer,sizeof(buffer),"SPRING %.1f / BEND %.1f / ROOTS %.1f",s.parameters.bondStrength,s.parameters.bendStrength,s.parameters.plantRefuge);
+        if (s.parameters.structure) std::snprintf(buffer,sizeof(buffer),"NEURAL %s / %u PROGRAMS / 20 HZ",s.parameters.neural ? "ON" : "OFF",s.parameters.controllers ? static_cast<unsigned>(s.parameters.controllers->size()) : 0);
         y=wrappedText(left,y,column,buffer,light,scale)+8;
     }
     section("MODEL LIMITS",info.limits);
@@ -197,7 +197,7 @@ void Overlay::information(const UiState& s) {
     text(right,y,"KEYBOARD AND MOUSE",mint,scale); y+=24;
     const auto shortcut=[&](std::string_view key,std::string_view description) {
         text(right,y,key,mint,scale);
-        y=wrappedText(right+82,y,inner-column-gap-82,description,light,scale)+(width_<1180 ? 4 : 5);
+        y=wrappedText(right+82,y,inner-column-gap-82,description,light,scale)+(width_<1180 ? 3 : 5);
     };
     shortcut("I","OPEN / CLOSE INFO");
     shortcut("SPACE","PAUSE / RESUME");
@@ -218,6 +218,7 @@ void Overlay::information(const UiState& s) {
     if (s.parameters.ecology) shortcut("L","FEED / MOVE / SUPPORT MAP");
     if (s.parameters.ecology) shortcut("C","TOGGLE CHASING");
     if (s.parameters.structure) shortcut("B","TOGGLE STRUCTURAL FORCES");
+    if (s.parameters.structure) shortcut("U","TOGGLE NEURAL CONTROL");
     if (s.parameters.vegetation) shortcut("P","PLANT BACKDROP");
     shortcut("S","SAVE IMAGE");
     shortcut("ESC","QUIT");
@@ -376,15 +377,19 @@ void Overlay::build(int width, int height, const UiState& s, float mouseX, float
         button({static_cast<float>(width)-410,static_cast<float>(height)-120,100,28},s.parameters.pursuit>0 ? "C CHASING ON" : "C CHASING OFF",Action::Chasing,s.parameters.pursuit>0,1.0f);
     if (s.parameters.structure)
         button({static_cast<float>(width)-520,static_cast<float>(height)-120,100,28},s.parameters.bondStrength>0 ? "B MEMORY ON" : "B MEMORY OFF",Action::Structure,s.parameters.bondStrength>0,1.0f);
+    if (s.parameters.structure)
+        button({static_cast<float>(width)-630,static_cast<float>(height)-120,100,28},s.parameters.neural ? "U NEURAL ON" : "U NEURAL OFF",Action::Neural,s.parameters.neural,1.0f);
     if (s.inspectionEnabled && s.inspection) {
         const auto& hit=*s.inspection;
         const auto& p=hit.particle; const auto& b=hit.body;
-        const float extra=s.parameters.ecology ? 105.0f : 0;
+        const bool brain=neuralActive(p,s.parameters);
+        const float extra=(s.parameters.ecology ? 105.0f : 0)+(brain ? 21.0f : 0);
         const float cardWidth=294, cardHeight=378+extra;
         float x=mouseX_+20, y=mouseY_+20;
         if (x+cardWidth>width-12) x=mouseX_-cardWidth-20;
         x=std::clamp(x,284.0f,static_cast<float>(width)-cardWidth-12);
-        y=std::clamp(y,130.0f,static_cast<float>(height)-cardHeight-48);
+        const float bottom=static_cast<float>(height)-cardHeight-48;
+        y=std::clamp(y,std::min(130.0f,bottom),bottom);
         rect({x-1,y-1,cardWidth+2,cardHeight+2},{.25f,.39f,.40f});
         rect({x,y,cardWidth,cardHeight},{.035f,.052f,.07f,.97f});
         std::snprintf(buffer,sizeof(buffer),s.parameters.ecology ? "PATCH %u / FAMILY %u" : "PATCH %u / SPECIES %u",p.id,p.species+1); text(x+16,y+18,buffer,mint,1.3f);
@@ -416,6 +421,11 @@ void Overlay::build(int width, int height, const UiState& s, float mouseX, float
             std::snprintf(buffer,sizeof(buffer),"INTAKE %.3f / GROWTH %.3f /S",p.intake,p.growth); text(x+16,y+229,buffer,mint,1.0f);
             std::snprintf(buffer,sizeof(buffer),"EFFORT F %.0f%% M %.0f%% S %.0f%%",100*p.feeding,100*p.movement,100*supportEffort(p)); text(x+16,y+250,buffer,light,1.05f);
             std::snprintf(buffer,sizeof(buffer),"FLOW %+.3f ENERGY/S",p.energyFlux); text(x+16,y+271,buffer,mint,1.05f);
+        }
+        if (brain) {
+            float memory=0; for (float value:p.neuralMemory) memory+=value*value;
+            std::snprintf(buffer,sizeof(buffer),"NET %u / STATE %.2f / COST %.3f",p.controller,std::sqrt(memory*.25f),p.neuralPaid);
+            text(x+16,y+292,buffer,mint,1.0f);
         }
         y+=extra;
         rect({x+16,y+192,262,1},{.14f,.22f,.25f});

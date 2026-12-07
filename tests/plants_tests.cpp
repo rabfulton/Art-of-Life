@@ -57,6 +57,7 @@ int main() {
         // A single patch initially faces directly away from a nearby food band.
         // Steering must reverse its heading, reach food and produce real intake.
         auto forage=parametersFor(Preset::Ecosystem);
+        forage.friction=4.5f; forage.motility=1; forage.maxSpeed=35;
         forage.plantGrowth=forage.plantSpread=forage.feedRate=forage.growthRate=forage.sharingRate=0;
         forage.response=forage.roleResponse=0; forage.signals=false; forage.contraction=0;
         forage.maintenance=.01f; forage.signalCost=forage.motionCost=0; forage.uptakeRate=.5f;

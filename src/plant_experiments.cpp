@@ -87,6 +87,7 @@ int plantExperiments(Gpu& gpu,const std::string& capturePath) {
     {
         auto params=parametersFor(Preset::Ecosystem);
         params.plantGrowth=params.plantSpread=params.feedRate=params.growthRate=params.sharingRate=0;
+        params.friction=4.5f; params.motility=1; params.maxSpeed=35;
         params.response=params.roleResponse=0; params.signals=false; params.contraction=0;
         params.maintenance=.01f; params.signalCost=params.motionCost=0; params.uptakeRate=.5f;
         auto agent=seedEcosystem(1,42); agent[0].x=240; agent[0].y=200; agent[0].polarityX=-1; agent[0].polarityY=0;

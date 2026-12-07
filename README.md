@@ -13,6 +13,8 @@ Living plant biomass now grows from minerals and spreads through the habitat.
 Consumers sense food within 48 world units, graze it and gain physical body size.
 See [PLANTS_AND_FORAGING.md](PLANTS_AND_FORAGING.md) for equations and controlled
 growth/foraging experiments.
+Ecosystem also includes energy-funded cyclic chasing/evasion inspired by Pursuit,
+with slower plant recovery. See [PURSUIT_AND_REGROWTH.md](PURSUIT_AND_REGROWTH.md).
 The earlier five presets remain available as baselines and controlled experiments.
 See [ECOSYSTEM.md](ECOSYSTEM.md) for the lifecycle, heredity, measurements and limits.
 
@@ -72,6 +74,7 @@ seed so comparisons start from the same particle configuration.
 | Q | Show the nutrient and decomposing-remains map |
 | L / Roles tab | Show feeding (teal), movement (amber), support (violet) investment |
 | P / Plants button | Toggle the plant backdrop; Q still shows the food map |
+| C / Chasing button | Toggle Ecosystem chasing/evasion without resetting |
 | I / Info tab | Open/close the selected environment's model guide and shortcuts |
 | Hover material | Inspect patch state and connected-body statistics |
 | H / Mouseover Info checkbox | Enable/disable the hover card and inspection work |
@@ -112,6 +115,9 @@ surviving plants regrow and spread. P hides the backdrop, and Density remains a
 consumer-only view. Hover includes intake and growth per simulated second,
 sampled food, body biomass and radius of gyration. G stops mineral replenishment;
 plants can continue using remaining minerals and recycled material.
+Plant growth/spread now default to 0.08/0.02 so clearings persist longer. C toggles
+longer-range cyclic chasing between founder families, with paid movement and
+local body cohesion retained. Use `--pursuit 0..4` or `--no-pursuit` to compare.
 Ecosystem inocula have random positions, sizes, outlines and chemical phases,
 repeatable by seed. The Mouseover Info checkbox below Reset World, or H, disables
 both hover overlays and particle-inspection work; it retains its state across
@@ -259,6 +265,7 @@ within tolerance; long-term comparisons should use statistical measurements.
 | --- | --- |
 | `src/model.*` | Parameters, repeatable seeding, validation, CPU reference |
 | `src/energy.cpp` | Food allocation, energy reserves, paid activity |
+| `src/social.cpp` | Periodic family sensing and bounded pursuit/evasion signals |
 | `src/ecology.cpp` | Genome traits, growth, lifecycle reference and contact diagnostics |
 | `src/development.cpp` | Local effort regulation and contact conductance |
 | `src/plant_experiments.*` | Controlled native plant, foraging and body-expansion experiments |

@@ -1,6 +1,7 @@
 #include "gpu.hpp"
 #include "overlay.hpp"
 #include "plant_experiments.hpp"
+#include "social_experiments.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -34,7 +35,7 @@ struct Options {
     std::optional<std::uint32_t> inspectId;
     unsigned frameLimit=0;
     unsigned warmupTicks=0;
-    bool profile=false, noInspection=false, plantTest=false;
+    bool profile=false, noInspection=false, plantTest=false,socialTest=false;
     bool darkMode=true;
     bool infoOpen=false;
     bool noActive=false, noContraction=false, noChemotaxis=false, noMotility=false, feedingCycle=false;
@@ -42,7 +43,8 @@ struct Options {
     unsigned capacity=0;
     bool noGrowth=false,noMutations=false,noRecycling=false;
     bool uniformFounders=false;
-    bool noDifferentiation=false,noSharing=false;
+    bool noDifferentiation=false,noSharing=false,noPursuit=false;
+    std::optional<float> pursuit;
     bool noPlantGrowth=false,noPlantSpread=false,hidePlants=false;
     std::optional<float> plantGrowth,plantSpread,growthReserve;
     std::optional<float> growthRate,mutationRate;
@@ -73,6 +75,7 @@ Options parse(int argc, char** argv) {
         else if (arg=="--headless") options.headless=true;
         else if (arg=="--self-test") options.selfTest=options.headless=true;
         else if (arg=="--self-test-plants") options.plantTest=options.headless=true;
+        else if (arg=="--self-test-social") options.socialTest=options.headless=true;
         else if (arg=="--paused") options.paused=true;
         else if (arg=="--debug-gpu") options.debug=true;
         else if (arg=="--profile") options.profile=true;
@@ -85,6 +88,8 @@ Options parse(int argc, char** argv) {
         else if (arg=="--uniform-founders") options.uniformFounders=true;
         else if (arg=="--no-differentiation") options.noDifferentiation=true;
         else if (arg=="--no-sharing") options.noSharing=true;
+        else if (arg=="--no-pursuit") options.noPursuit=true;
+        else if (arg=="--pursuit") options.pursuit=realNumber(value(),0,4,"pursuit strength");
         else if (arg=="--no-plant-growth") options.noPlantGrowth=true;
         else if (arg=="--no-plant-spread") options.noPlantSpread=true;
         else if (arg=="--hide-plants") options.hidePlants=true;
@@ -154,7 +159,7 @@ Options parse(int argc, char** argv) {
 }
 
 void help() {
-    std::cout<<"Artificial Life Lab 0.6 - growing plants and foraging tissue\n\n"
+    std::cout<<"Artificial Life Lab 0.7 - ecological chasing and slow regrowth\n\n"
         "Usage: artlife [--particles N] [--seed N] [--preset NAME] [--paused] [--debug-gpu]\n"
         "       artlife --headless [--ticks N] [--capture image.bmp] [--view NAME] [options]\n"
         "       artlife --self-test\n\n"
@@ -171,9 +176,10 @@ void help() {
         "Ecology: --capacity N, --growth-rate 0..0.5, --mutation-rate 0..1, --no-growth, --no-mutations, --no-recycling, --uniform-founders.\n"
         "Development: --no-differentiation fixes neutral effort; --no-sharing disables local energy exchange.\n"
         "Plants: --plant-growth 0..4, --plant-spread 0..2, --no-plant-growth, --no-plant-spread, --hide-plants.\n"
-        "Growth: --growth-reserve 0..1 (Ecosystem default 0.10). --self-test-plants runs controlled GPU experiments.\n"
+        "Pursuit: --pursuit 0..4 (Ecosystem default 1.8), --no-pursuit. Plant defaults: growth 0.08, spread 0.02.\n"
+        "Growth: --growth-reserve 0..1 (Ecosystem default 0.35). --self-test-plants runs controlled GPU experiments.\n"
         "Controls: Space pause, N single tick, R reseed, 1-6 preset, V view, Q nutrients, D wound at cursor,\n"
-        "          I information, H mouseover checkbox, L roles, P plant backdrop, G nutrient supply, [/] speed, F home, S screenshot, scroll zoom, drag to pan, Esc quit.\n"
+        "          I information, H mouseover checkbox, L roles, C chasing, P plant backdrop, G nutrient supply, [/] speed, F home, S screenshot, scroll zoom, drag to pan, Esc quit.\n"
         "Headless mode exits 77 if no Vulkan device is available (CTest skip).\n";
 }
 
@@ -181,10 +187,10 @@ al::Parameters configured(const Options& options, al::Preset preset) {
     auto params=al::parametersFor(preset);
     if (options.noSignals) params.signals=false;
     if (options.noPolarity) { params.anisotropy=0; params.alignment=0; }
-    if (options.noActive) { params.active=false; params.contraction=0; params.chemotaxis=0; params.motility=0; }
+    if (options.noActive) { params.active=false; params.contraction=0; params.chemotaxis=0; params.motility=0; params.pursuit=0; }
     if (options.noContraction) params.contraction=0;
     if (options.noChemotaxis) params.chemotaxis=0;
-    if (options.noMotility) params.motility=0;
+    if (options.noMotility) { params.motility=0; params.pursuit=0; }
     if (options.noEnergy) params.energyEnabled=false;
     if (options.feedRate) params.feedRate=*options.feedRate;
     if (options.noFeeding) params.feedRate=0;
@@ -195,6 +201,8 @@ al::Parameters configured(const Options& options, al::Preset preset) {
     if (options.noRecycling) { params.recycleYield=0; params.mineralization=0; }
     if (options.noDifferentiation) params.differentiation=false;
     if (options.noSharing) params.sharingRate=0;
+    if (options.pursuit) params.pursuit=*options.pursuit;
+    if (options.noPursuit || options.noActive || options.noMotility) params.pursuit=0;
     if (options.plantGrowth) params.plantGrowth=*options.plantGrowth;
     if (options.plantSpread) params.plantSpread=*options.plantSpread;
     if (options.growthReserve) params.growthReserve=*options.growthReserve;
@@ -565,6 +573,7 @@ int headless(al::Gpu& gpu, const Options& options) {
     using namespace al;
     if (options.selfTest) return selfTest(gpu);
     if (options.plantTest) return plantExperiments(gpu,options.capture);
+    if (options.socialTest) return socialExperiments(gpu,options.capture);
     auto params=configured(options,options.preset);
     auto initial=initialState(options,params);
     const unsigned capacity=params.ecology ? (options.capacity ? options.capacity : std::min(MaxParticles,std::max(1024u,options.count*4))) : 0;
@@ -736,6 +745,12 @@ int interactive(al::Gpu& gpu, SDL_Window* window, const Options& options) {
         case Action::Nutrients: state.mode=5; state.infoOpen=false; break;
         case Action::Roles: state.mode=6; state.infoOpen=false; break;
         case Action::Plants: state.plantsVisible=!state.plantsVisible; break;
+        case Action::Chasing: {
+            const float baseline=parametersFor(state.preset).pursuit;
+            const float rate=options.pursuit.value_or(baseline);
+            state.parameters.pursuit=state.parameters.pursuit>0 ? 0 : (rate>0 ? rate : baseline);
+            break;
+        }
         case Action::Info: state.infoOpen=!state.infoOpen; dragging=false; break;
         case Action::Inspection:
             state.inspectionEnabled=!state.inspectionEnabled;
@@ -793,6 +808,7 @@ int interactive(al::Gpu& gpu, SDL_Window* window, const Options& options) {
                 case SDLK_V: state.mode=(state.mode+1)%7; state.infoOpen=false; break;
                 case SDLK_L: state.mode=6; state.infoOpen=false; break;
                 case SDLK_P: act(Action::Plants); break;
+                case SDLK_C: act(Action::Chasing); break;
                 case SDLK_Q: act(Action::Nutrients); break;
                 case SDLK_I: act(Action::Info); break;
                 case SDLK_H: act(Action::Inspection); break;

@@ -63,8 +63,8 @@ EnvironmentInfo environmentInfo(Preset preset) {
         "LOOK FOR ELONGATION, BENDING AND CHANGING REGULATION. FOOD DEPLETION CAN SLOW ACTIVE CHANGES.",
         "MATERIAL CAN REARRANGE OR BE REMOVED BY WOUNDING. GROWTH, HEREDITY AND REPRODUCTION ARE FUTURE WORK."};
     case Preset::Ecosystem: return {
-        "PLANTS GROW FROM MINERALS AND SPREAD. PATCHES GRAZE THEM, GAIN BIOMASS AND DIVIDE. HERITABLE LOCAL RULES CONTROL FEEDING, MOVEMENT AND SUPPORT.",
-        "WATCH GRAZED CLEARINGS REGROW. Q MAPS PLANTS; P HIDES THEIR BACKDROP. L MAPS ROLES. HOVER REPORTS INTAKE, GROWTH, BODY BIOMASS AND RADIUS.",
+        "PLANTS GROW SLOWLY AND SPREAD. PATCHES GRAZE, GROW AND DIVIDE. FOUNDER FAMILIES CHASE OR EVADE EACH OTHER WHILE RELATED MATERIAL COHERES.",
+        "LOOK FOR TURNING GROUPS, CHASES AND GRAZED CLEARINGS. C TOGGLES CHASING; Q MAPS PLANTS; P HIDES THEIR BACKDROP. HOVER FOR INTAKE AND GROWTH.",
         "BODIES ARE PERMEABLE CONNECTED MATERIAL. DIVISION IS LOCAL. LIVING PREY ARE NOT DIGESTED. G STOPS MINERAL INPUT; PLANTS CAN USE REMAINING SOIL."};
     }
     return {};
@@ -156,7 +156,7 @@ void Overlay::information(const UiState& s) {
     text(left,top,std::string(presetName(s.preset))+" / FIELD GUIDE",light,2);
     text(left,top+27,"1024 X 640 / WRAPPING WORLD / 120 TICKS PER SIM SECOND",dim,1.05f);
     rect({left,top+48,panel.w-40,1},{.14f,.22f,.25f});
-    const float scale=width_<1180 ? 1.05f : 1.25f;
+    const float scale=width_<1180 ? 1.0f : 1.25f;
     const float inner=panel.w-40,gap=28,column=(inner-gap)*.52f;
     const float right=left+column+gap;
     const auto info=environmentInfo(s.preset);
@@ -183,7 +183,7 @@ void Overlay::information(const UiState& s) {
         y=wrappedText(left,y,column,buffer,light,scale)+8;
         std::snprintf(buffer,sizeof(buffer),"PLANT GROWTH %.2f / SPREAD %.2f",s.parameters.plantGrowth,s.parameters.plantSpread);
         y=wrappedText(left,y,column,buffer,light,scale);
-        std::snprintf(buffer,sizeof(buffer),"ROLES %s / SHARING %.0f PER SECOND",s.parameters.differentiation ? "ON" : "OFF",s.parameters.sharingRate);
+        std::snprintf(buffer,sizeof(buffer),"ROLES %s / SHARE %.0f / CHASE %.1f",s.parameters.differentiation ? "ON" : "OFF",s.parameters.sharingRate,s.parameters.pursuit);
         y=wrappedText(left,y,column,buffer,light,scale)+8;
     }
     section("MODEL LIMITS",info.limits);
@@ -192,7 +192,7 @@ void Overlay::information(const UiState& s) {
     text(right,y,"KEYBOARD AND MOUSE",mint,scale); y+=24;
     const auto shortcut=[&](std::string_view key,std::string_view description) {
         text(right,y,key,mint,scale);
-        y=wrappedText(right+82,y,inner-column-gap-82,description,light,scale)+5;
+        y=wrappedText(right+82,y,inner-column-gap-82,description,light,scale)+(width_<1180 ? 4 : 5);
     };
     shortcut("I","OPEN / CLOSE INFO");
     shortcut("SPACE","PAUSE / RESUME");
@@ -211,6 +211,7 @@ void Overlay::information(const UiState& s) {
     if (s.parameters.energyEnabled) shortcut("G",s.parameters.vegetation ? "MINERAL INPUT ON / OFF" : "TOGGLE FOOD SUPPLY");
     if (s.parameters.ecology) shortcut("Q","NUTRIENT MAP");
     if (s.parameters.ecology) shortcut("L","FEED / MOVE / SUPPORT MAP");
+    if (s.parameters.ecology) shortcut("C","TOGGLE CHASING");
     if (s.parameters.vegetation) shortcut("P","PLANT BACKDROP");
     shortcut("S","SAVE IMAGE");
     shortcut("ESC","QUIT");
@@ -364,6 +365,8 @@ void Overlay::build(int width, int height, const UiState& s, float mouseX, float
     text(static_cast<float>(width)-180,static_cast<float>(height)-136,"32 UNITS",dim,1);
     if (s.parameters.vegetation && s.mode!=2)
         button({static_cast<float>(width)-300,static_cast<float>(height)-120,100,28},s.plantsVisible ? "P PLANTS ON" : "P PLANTS OFF",Action::Plants,s.plantsVisible,1.0f);
+    if (s.parameters.ecology)
+        button({static_cast<float>(width)-410,static_cast<float>(height)-120,100,28},s.parameters.pursuit>0 ? "C CHASING ON" : "C CHASING OFF",Action::Chasing,s.parameters.pursuit>0,1.0f);
     if (s.inspectionEnabled && s.inspection) {
         const auto& hit=*s.inspection;
         const auto& p=hit.particle; const auto& b=hit.body;

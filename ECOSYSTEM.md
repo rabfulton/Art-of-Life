@@ -6,8 +6,10 @@ energy sharing; see [DIFFERENTIATION.md](DIFFERENTIATION.md). The lifecycle belo
 still applies; historical ecological measurements predate this extension.
 Version 0.6 adds growing plants, mineral-limited regrowth, wider food sensing and
 biomass-scaled contact size; see [PLANTS_AND_FORAGING.md](PLANTS_AND_FORAGING.md).
-The current growth reserve is 0.10 and maximum growth rate 0.12/s; the equations
-and default measurements below describe the earlier 0.4 lifecycle checkpoint.
+Version 0.7 slows plant recovery and adds energy-funded collective chasing; see
+[PURSUIT_AND_REGROWTH.md](PURSUIT_AND_REGROWTH.md). The current growth reserve is
+0.35 and maximum growth rate 0.12/s; the equations and default measurements below
+describe the earlier 0.4 lifecycle checkpoint.
 The earlier five environments remain available for comparison. Ecosystem adds
 food-funded biomass growth, local patch reproduction, starvation, recycling,
 inherited traits, mutation, and differential survival/reproduction in a shared
@@ -64,9 +66,10 @@ fitness scores, or automatic respawns.
 
 The mixed founders deliberately provide initial variety. `--uniform-founders`
 instead gives all initial patches the same DNA, retaining four ancestry labels.
-In version 0.5 those labels still gate cooperative energy sharing at physical
-contacts. The control separates new inherited variation from initial genetic
-diversity; it does not remove that cooperation rule.
+Those labels gate cooperative energy sharing at physical contacts. Since version
+0.7 they also determine cyclic chasing preferences. The control separates new
+inherited variation from initial genetic diversity; it retains both interaction
+rules. Use `--no-pursuit` to disable chasing separately.
 The four mechanical genes now accompany four regulatory genes. This is a bounded
 evolutionary substrate, not demonstrated open-ended
 evolution or autonomous invention of complex organs.

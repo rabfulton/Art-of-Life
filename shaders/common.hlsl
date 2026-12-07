@@ -19,6 +19,7 @@ struct ResourceCell {
     float detritus; uint recycled; float injected; uint recycledFine;
     float plants; float grazed; float produced; float reserved;
 };
+struct SocialCell { uint weight; uint momentX; uint momentY; uint count; };
 struct EcologyStats {
     uint alive, parents, candidates, emitted;
     uint nextId, births, deaths, mutations;
@@ -55,7 +56,7 @@ uint energyDemand(Particle p, float uptakeRate, float dt,bool ecology,bool diffe
 struct Perception {
     float4 chemical; // density, short-range activator mean, long-range inhibitor mean, weight
     float4 geometry; // outward density gradient XY, local mean polarity ZW
-    float4 transport; // summed contact conductance, reserved
+    float4 transport; // summed contact conductance, social drive XY, foreign weight
 };
 
 // Constant buffer fields are packed in complete 16-byte rows in C++ and HLSL.
@@ -71,7 +72,7 @@ struct Perception {
     float4 behavior; /* contraction, chemotaxis, activation/recovery enabled, ecology */ \
     float4 lifecycle; /* growth, starvation delay, mutation probability, recycle yield */ \
     float4 recycling; /* decay, mineralization, reserved, reserved */ \
-    float4 development; /* differentiation enabled, energy sharing rate, role response, reserved */ \
+    float4 development; /* differentiation enabled, energy sharing rate, role response, pursuit */ \
     float4 habitat; /* vegetation enabled, plant growth, plant spread, consumer retained reserve */
 
 float2 periodicDelta(float2 d, float2 extent) {

@@ -2,6 +2,7 @@
 [[vk::binding(0, 0)]] StructuredBuffer<Particle> particles : register(t0, space0);
 [[vk::binding(1, 0)]] StructuredBuffer<uint> heads : register(t1, space0);
 [[vk::binding(2, 0)]] StructuredBuffer<uint> links : register(t2, space0);
+[[vk::binding(3, 0)]] StructuredBuffer<SocialCell> social : register(t3, space0);
 [[vk::binding(0, 1)]] RWStructuredBuffer<Perception> output : register(u0, space1);
 [[vk::binding(0, 2)]] cbuffer Sim : register(b0, space2) { SIM_UNIFORMS };
 [numthreads(128, 1, 1)]
@@ -41,5 +42,23 @@ void main(uint3 tid : SV_DispatchThreadID) {
     s.chemical.y/=nearWeight;
     s.chemical.z/=s.chemical.w;
     s.geometry.zw/=s.chemical.w;
+    if (development.w>0) {
+        int2 base=int2(p.motion.xy/16);
+        for (int y=-4;y<=4;++y) for (int x=-4;x<=4;++x) {
+            int2 c=(base+int2(x,y)+int2(64,40))%int2(64,40);
+            [unroll] for (uint direction=0;direction<2;++direction) {
+                uint family=(p.tags.x+(direction==0 ? 1u : 3u))%4;
+                SocialCell bin=social[(c.x+c.y*64)*4+family];
+                if (!bin.weight) continue;
+                float2 centre=float2(c)*16+float2(bin.momentX,bin.momentY)/(32.0*bin.weight);
+                float2 delta=periodicDelta(centre-p.motion.xy,world.xy);
+                float distance=length(delta),r=distance/64;
+                if (r>=1 || distance<1e-4) continue;
+                float w=(1-r)*(1-r)*(bin.weight/16.0),preference=direction==0 ? 1 : -.8;
+                s.transport.yz+=preference*w*delta/distance; s.transport.w+=w;
+            }
+        }
+        s.transport.yz/=4+s.transport.w;
+    }
     output[id]=s;
 }

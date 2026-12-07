@@ -55,9 +55,9 @@ def reflect(path):
 
 
 EXPECTED = {
-    "clear.comp": {(1, 0): "storage", (2, 0): "uniform"},
-    "index.comp": {(0, 0): "storage", (1, 0): "storage", (1, 1): "storage", (2, 0): "uniform"},
-    "perceive.comp": {(0, 0): "storage", (0, 1): "storage", (0, 2): "storage", (1, 0): "storage", (2, 0): "uniform"},
+    "clear.comp": {(1, 0): "storage", (1,1): "storage", (2, 0): "uniform"},
+    "index.comp": {(0, 0): "storage", (1, 0): "storage", (1, 1): "storage", (1,2): "storage", (2, 0): "uniform"},
+    "perceive.comp": {(0, 0): "storage", (0, 1): "storage", (0, 2): "storage", (0,3): "storage", (1, 0): "storage", (2, 0): "uniform"},
     "transport.comp": {(0,0): "storage", (0,1): "storage", (0,2): "storage", (0,3): "storage", (1,0): "storage", (2,0): "uniform"},
     "resources.comp": {(1, 0): "storage", (2, 0): "uniform"},
     "plants.comp": {(0,0): "storage", (1,0): "storage", (2,0): "uniform"},
@@ -80,6 +80,8 @@ root = Path(sys.argv[1])
 for name, expected in EXPECTED.items():
     actual, decorations = reflect(root / f"{name}.spv")
     assert actual == expected, f"{name}: expected {expected}, got {actual}"
+    if name in ("clear.comp", "index.comp", "perceive.comp"):
+        assert any(deco.get(6)==(16,) for deco in decorations.values()), f"{name}: social cell stride must be 16"
     if name in ("index.comp", "perceive.comp", "transport.comp", "simulate.comp", "particles.vert"):
         strides = {deco[6][0] for deco in decorations.values() if 6 in deco}
         assert 112 in strides, f"{name}: particle stride must match sizeof(Particle) == 112"

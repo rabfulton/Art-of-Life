@@ -1,5 +1,9 @@
 # Growing food, grazing and visible consumer growth
 
+This records the 0.6 checkpoint and its measurements. Current plant growth/spread
+defaults are 0.08/0.02, with faster consumer motion and cyclic social pursuit; see
+[PURSUIT_AND_REGROWTH.md](PURSUIT_AND_REGROWTH.md) for version 0.7.
+
 The differentiation checkpoint is on `main` at `ce52e8c`. This milestone replaces
 Ecosystem's directly replenished food with a growing plant layer and connects
 grazing, resource storage, consumer biomass and physical size.

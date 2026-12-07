@@ -66,11 +66,12 @@ Gpu::Gpu(SDL_Window* window, bool debug)
     auto* d = device_.get();
     heads_ = buffer(static_cast<unsigned>((WorldWidth / 4) * (WorldHeight / 4)) * sizeof(Uint32),
         SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE);
+    social_=buffer(sizeof(SocialField),SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE);
     uiBuffer_ = buffer(UiCapacity, SDL_GPU_BUFFERUSAGE_VERTEX);
     uiUpload_ = transfer(UiCapacity, SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD);
-    clear_ = compute("clear.comp", 0, 1);
-    index_ = compute("index.comp", 1, 2);
-    perceive_ = compute("perceive.comp", 3, 1);
+    clear_ = compute("clear.comp", 0, 2);
+    index_ = compute("index.comp", 1, 3);
+    perceive_ = compute("perceive.comp", 4, 1);
     transport_ = compute("transport.comp",4,1);
     supply_ = compute("resources.comp",0,1);
     plants_=compute("plants.comp",1,1);
@@ -267,30 +268,32 @@ void Gpu::encodeTicks(SDL_GPUCommandBuffer* cmd, unsigned ticks, const Parameter
         {params.contraction,params.chemotaxis,params.active ? 1.0f : 0.0f,params.ecology ? 1.0f : 0.0f},
         {params.growthRate,params.deathDelay,params.mutationRate,params.recycleYield},
         {params.decayRate,params.mineralization,0,0},
-        {params.differentiation ? 1.0f : 0.0f,params.sharingRate,params.roleResponse,0},
+        {params.differentiation ? 1.0f : 0.0f,params.sharingRate,params.roleResponse,params.pursuit},
         {params.vegetation ? 1.0f : 0.0f,params.plantGrowth,params.plantSpread,params.growthReserve}};
     for (unsigned tick = 0; tick < ticks; ++tick) {
         SDL_PushGPUComputeUniformData(cmd, 0, &uniform, sizeof(uniform));
         SDL_GPUStorageBufferReadWriteBinding headBinding{heads_.get(),false,0,0,0};
-        auto* pass = SDL_BeginGPUComputePass(cmd, nullptr, 0, &headBinding, 1);
+        std::array<SDL_GPUStorageBufferReadWriteBinding,2> clearBindings{{headBinding,{social_.get(),false,0,0,0}}};
+        auto* pass = SDL_BeginGPUComputePass(cmd, nullptr, 0, clearBindings.data(),2);
         SDL_BindGPUComputePipeline(pass, clear_.get());
-        SDL_DispatchGPUCompute(pass, (nx * ny + 127) / 128, 1, 1);
+        const auto cells=params.pursuit>0 ? std::max(nx*ny,ResourceCount*SpeciesCount) : nx*ny;
+        SDL_DispatchGPUCompute(pass, (cells + 127) / 128, 1, 1);
         SDL_EndGPUComputePass(pass);
 
-        std::array<SDL_GPUStorageBufferReadWriteBinding,2> indexBindings{{headBinding, {links_.get(),false,0,0,0}}};
-        pass = SDL_BeginGPUComputePass(cmd, nullptr, 0, indexBindings.data(), 2);
+        std::array<SDL_GPUStorageBufferReadWriteBinding,3> indexBindings{{headBinding, {links_.get(),false,0,0,0},{social_.get(),false,0,0,0}}};
+        pass = SDL_BeginGPUComputePass(cmd, nullptr, 0, indexBindings.data(), 3);
         SDL_BindGPUComputePipeline(pass, index_.get());
         auto* state = particles_[current_].get();
         SDL_BindGPUComputeStorageBuffers(pass, 0, &state, 1);
         SDL_DispatchGPUCompute(pass, (count_ + 127) / 128, 1, 1);
         SDL_EndGPUComputePass(pass);
 
-        std::array<SDL_GPUBuffer*,3> neighbours{state,heads_.get(),links_.get()};
+        std::array<SDL_GPUBuffer*,4> neighbours{state,heads_.get(),links_.get(),social_.get()};
         if (params.morphogenesis) {
             SDL_GPUStorageBufferReadWriteBinding senseBinding{perception_.get(),false,0,0,0};
             pass = SDL_BeginGPUComputePass(cmd,nullptr,0,&senseBinding,1);
             SDL_BindGPUComputePipeline(pass,perceive_.get());
-            SDL_BindGPUComputeStorageBuffers(pass,0,neighbours.data(),3);
+            SDL_BindGPUComputeStorageBuffers(pass,0,neighbours.data(),4);
             SDL_DispatchGPUCompute(pass,(count_+127)/128,1,1);
             SDL_EndGPUComputePass(pass);
         }

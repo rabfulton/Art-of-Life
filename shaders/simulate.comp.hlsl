@@ -86,6 +86,10 @@ void main(uint3 tid : SV_DispatchThreadID) {
             }
         }
     }
+    // Keep social temporaries outside the neighbor traversal's live ranges.
+    // Earlier placement reproduced device loss on NVIDIA 615.71.09 in long runs.
+    float2 socialForce=0;
+    if (development.w>0) socialForce=development.w*(.5+.5*gp.y)*movementEffort*perception[id].transport.yz;
     float work=1;
     p.feedingStats=0;
     if (feeding.y!=0) {
@@ -97,11 +101,12 @@ void main(uint3 tid : SV_DispatchThreadID) {
         float chemical=regulation.w!=0 ? dot(p.state.xy,p.state.xy) : 0;
         float motility=regulation.z*(ecology ? .1+2*gp.y : 1)*movementEffort;
         float specialization=differentiated ? energetics.y*.4*p.life.x*(p.allocation.x+.5*supportEffort(p)) : 0;
-        float cost=world.w*(energetics.z*(.5+chemical)+energetics.w*(dot(p.motion.zw,p.motion.zw)/(dynamics.z*dynamics.z)+motility+behavior.x*p.state.x*p.state.x)+specialization);
+        float cost=world.w*(energetics.z*(.5+chemical)+energetics.w*(dot(p.motion.zw,p.motion.zw)/(dynamics.z*dynamics.z)+motility+length(socialForce)+behavior.x*p.state.x*p.state.x)+specialization);
         float paidWork=min(available,cost); available-=paidWork;
         work=saturate(paidFraction(paidMaintenance,maintenance)*paidFraction(paidWork,cost));
         p.polarity.z=saturate(available); p.polarity.w=work;
     }
+    force+=work*socialForce;
     if (counts.w!=0) {
         Perception s=perception[id];
         float3 food=feeding.y!=0 ? sampleFood(p.motion.xy) : float3(.5,0,0);

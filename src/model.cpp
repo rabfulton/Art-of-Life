@@ -71,13 +71,14 @@ Parameters parametersFor(Preset preset) {
         }
         if (preset == Preset::Ecosystem) {
             p.ecology=true; p.anisotropy=1; p.motility=1; p.alignment=5;
-            p.feedRate=2; p.uptakeRate=.28f; p.maintenance=.045f;
-            p.signalCost=.018f; p.motionCost=.018f;
+            p.feedRate=2; p.uptakeRate=.28f; p.maintenance=.025f;
+            p.signalCost=.006f; p.motionCost=.008f;
             p.growthRate=.075f; p.targetDensity=12; p.pressure=2.8f;
             p.maxSpeed=35; p.friction=4.5f;
             p.differentiation=true; p.sharingRate=12;
             p.vegetation=true; p.chemotaxis=2.5f;
-            p.growthRate=.12f; p.growthReserve=.10f;
+            p.growthRate=.12f; p.growthReserve=.35f;
+            p.pursuit=1.8f; p.motility=1.6f; p.friction=3.2f; p.maxSpeed=45;
         }
         break;
     }
@@ -158,6 +159,8 @@ void validateParameters(const Parameters& p) {
         throw std::invalid_argument("differentiation and sharing require ecological tissue and bounded rates");
     if (!bounded(p.plantGrowth,0,4) || !bounded(p.plantSpread,0,2) || !bounded(p.growthReserve,0,1) ||
         (p.vegetation && !p.ecology)) throw std::invalid_argument("invalid vegetation or growth reserve parameters");
+    if (!bounded(p.pursuit,0,4) || (p.pursuit>0 && (!p.ecology || !p.morphogenesis)))
+        throw std::invalid_argument("pursuit requires ecological tissue and bounded strength");
 }
 
 void validateParticles(const std::vector<Particle>& particles,bool allowEmpty) {
@@ -304,6 +307,7 @@ Particle integrate(Particle p, const Parameters& params, float ax, float ay) {
 template<class Neighbours>
 std::vector<Particle> step(const std::vector<Particle>& particles, const Parameters& params, ResourceField* resources, Neighbours neighbours) {
     std::vector<Perception> perception(particles.size());
+    const auto social=params.pursuit>0 ? aggregateSocial(particles) : SocialField{};
     if (params.morphogenesis) for (std::size_t i=0;i<particles.size();++i) {
         const auto& p=particles[i]; auto& s=perception[i];
         const float m=params.ecology ? p.biomass : 1;
@@ -312,6 +316,10 @@ std::vector<Particle> step(const std::vector<Particle>& particles, const Paramet
         neighbours(i,[&](std::size_t j) { if (i!=j) sense(p,particles[j],params,s,nearWeight); });
         s.activator/=nearWeight; s.inhibitor/=s.weight;
         s.polarityX/=s.weight; s.polarityY/=s.weight;
+        if (params.pursuit>0) {
+            const auto signal=sampleSocial(social,p);
+            s.chaseX=signal.x; s.chaseY=signal.y; s.foreignWeight=signal.weight;
+        }
     }
     auto transported=particles;
     for (std::size_t i=0;i<particles.size();++i) {
@@ -334,7 +342,11 @@ std::vector<Particle> step(const std::vector<Particle>& particles, const Paramet
         neighbours(i,[&](std::size_t j) { if (i!=j) accumulate(particles[i],particles[j],params,ax,ay,perception[i],perception[j]); });
         Particle p=transported[i];
         p.intake=p.growth=p.food=p.foraging=0;
-        if (params.energyEnabled) metabolize(p,params,(*resources)[resourceIndex(p.x,p.y)]);
+        const float effort=params.differentiation ? .15f+2.55f*p.movement : 1;
+        const float pursuit=params.pursuit*(.5f+.5f*traits(p.genome).motility)*effort;
+        const float chaseX=pursuit*perception[i].chaseX,chaseY=pursuit*perception[i].chaseY;
+        if (params.energyEnabled) metabolize(p,params,(*resources)[resourceIndex(p.x,p.y)],std::hypot(chaseX,chaseY));
+        ax+=p.activity*chaseX; ay+=p.activity*chaseY;
         if (params.morphogenesis) {
             const auto food=resources && params.energyEnabled ? sampleFood(*resources,p.x,p.y,params.vegetation) : FoodSample{.5f,0,0};
             p=develop(p,perception[i],params,food);

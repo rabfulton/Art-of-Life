@@ -35,7 +35,7 @@ static_assert(offsetof(Particle,intake)==96);
 struct alignas(16) Perception {
     float density{}, activator{}, inhibitor{}, weight{};
     float outwardX{}, outwardY{}, polarityX{}, polarityY{};
-    float conductance{}, reserved0{}, reserved1{}, reserved2{};
+    float conductance{}, chaseX{}, chaseY{}, foreignWeight{};
 };
 static_assert(sizeof(Perception) == 48);
 
@@ -59,7 +59,8 @@ struct Parameters {
     bool differentiation=false;
     float sharingRate=0, roleResponse=1;
     bool vegetation=false;
-    float plantGrowth=.8f, plantSpread=.12f, growthReserve=.3f;
+    float plantGrowth=.08f, plantSpread=.02f, growthReserve=.3f;
+    float pursuit=0;
 };
 
 constexpr unsigned ResourceWidth = 64, ResourceHeight = 40, ResourceCount = ResourceWidth * ResourceHeight;
@@ -78,6 +79,13 @@ struct alignas(16) ResourceCell {
 static_assert(sizeof(ResourceCell)==48);
 static_assert(offsetof(ResourceCell,plants)==32);
 using ResourceField = std::array<ResourceCell,ResourceCount>;
+constexpr float SocialRadius=64;
+struct SocialCell { std::uint32_t weight{}, momentX{}, momentY{}, count{}; };
+static_assert(sizeof(SocialCell)==16);
+using SocialField=std::array<SocialCell,ResourceCount*SpeciesCount>;
+struct SocialSignal { float x{},y{},weight{}; };
+SocialField aggregateSocial(const std::vector<Particle>& particles);
+SocialSignal sampleSocial(const SocialField& field,const Particle& particle);
 constexpr float RecycleScale=4096, BiomassCost=1;
 constexpr float FineRecycleScale=16777216;
 struct Traits { float elongation{}, motility{}, metabolism{}, adhesion{}; };
@@ -109,7 +117,7 @@ void differentiate(Particle& p,const Parameters& params,FoodSample food);
 FoodSample sampleFood(const ResourceField& field, float x, float y,bool vegetation=false);
 std::uint32_t energyDemand(const Particle& p, const Parameters& params);
 void allocateResources(const std::vector<Particle>& particles, const Parameters& params, ResourceField& resources);
-EnergyBudget metabolize(Particle& particle, const Parameters& params, const ResourceCell& cell);
+EnergyBudget metabolize(Particle& particle, const Parameters& params, const ResourceCell& cell,float pursuitEffort=0);
 
 enum class Preset { Membranes, Pursuit, Symbiosis, Protocells, Filaments, Ecosystem };
 std::string_view presetName(Preset preset);

@@ -17,6 +17,7 @@ std::string_view presetName(Preset preset) {
     case Preset::Protocells: return "PROTOCELLS";
     case Preset::Filaments: return "FILAMENTS";
     case Preset::Ecosystem: return "ECOSYSTEM";
+    case Preset::Tissue: return "TISSUE";
     }
     return "CUSTOM";
 }
@@ -47,6 +48,7 @@ Parameters parametersFor(Preset preset) {
     case Preset::Protocells:
     case Preset::Filaments:
     case Preset::Ecosystem:
+    case Preset::Tissue:
         p.morphogenesis = true;
         p.energyEnabled = true;
         p.radius = 18;
@@ -69,7 +71,7 @@ Parameters parametersFor(Preset preset) {
             p.motility = .45f;
             p.chemotaxis = .25f;
         }
-        if (preset == Preset::Ecosystem) {
+        if (preset == Preset::Ecosystem || preset == Preset::Tissue) {
             p.ecology=true; p.anisotropy=1; p.motility=1; p.alignment=5;
             p.feedRate=2; p.uptakeRate=.28f; p.maintenance=.025f;
             p.signalCost=.006f; p.motionCost=.008f;
@@ -81,6 +83,13 @@ Parameters parametersFor(Preset preset) {
             p.pursuit=1.8f; p.motility=1.6f; p.friction=3.2f; p.maxSpeed=45;
         }
         break;
+    }
+    if (preset==Preset::Tissue) {
+        p.structure=true; p.attraction.fill(0); p.repulsion=1;
+        p.targetDensity=6; p.pressure=1; p.pursuit=.8f; p.contraction=.12f;
+        p.growthRate=.08f; p.growthReserve=.65f;
+        p.maintenance=.012f; p.motionCost=.003f; p.signalCost=.002f; p.deathDelay=35;
+        p.plantRefuge=.4f;
     }
     return p;
 }
@@ -157,8 +166,10 @@ void validateParameters(const Parameters& p) {
     if (!bounded(p.sharingRate,0,30) || !bounded(p.roleResponse,0,12) ||
         ((p.differentiation || p.sharingRate>0) && (!p.ecology || !p.morphogenesis)))
         throw std::invalid_argument("differentiation and sharing require ecological tissue and bounded rates");
-    if (!bounded(p.plantGrowth,0,4) || !bounded(p.plantSpread,0,2) || !bounded(p.growthReserve,0,1) ||
+    if (!bounded(p.plantGrowth,0,4) || !bounded(p.plantSpread,0,2) || !bounded(p.growthReserve,0,1) || !bounded(p.plantRefuge,0,2) ||
         (p.vegetation && !p.ecology)) throw std::invalid_argument("invalid vegetation or growth reserve parameters");
+    if (!bounded(p.bondStrength,0,10) || !bounded(p.bendStrength,0,30) || !bounded(p.bondBreak,1.2f,6) ||
+        (p.structure && (!p.ecology || !p.morphogenesis))) throw std::invalid_argument("invalid structural tissue parameters");
     if (!bounded(p.pursuit,0,4) || (p.pursuit>0 && (!p.ecology || !p.morphogenesis)))
         throw std::invalid_argument("pursuit requires ecological tissue and bounded strength");
 }
@@ -167,8 +178,17 @@ void validateParticles(const std::vector<Particle>& particles,bool allowEmpty) {
     if ((!allowEmpty && particles.empty()) || particles.size() > MaxParticles) throw std::invalid_argument("invalid particle count");
     for (const auto& p : particles) {
         if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.vx) || !std::isfinite(p.vy) ||
-            p.x < 0 || p.x >= WorldWidth || p.y < 0 || p.y >= WorldHeight || p.species >= SpeciesCount)
+            p.x < 0 || p.x >= WorldWidth || p.y < 0 || p.y >= WorldHeight || p.species >= SpeciesCount || p.id==NoCell)
             throw std::invalid_argument("particle state is non-finite or outside the periodic world");
+        if (!std::isfinite(p.bondFrame) || !std::isfinite(p.bondStrain) || p.bondStrain<0 ||
+            !std::isfinite(p.bondCount) || p.bondCount<0 || p.bondCount>BondSlots)
+            throw std::invalid_argument("invalid structural diagnostics");
+        for (unsigned i=0;i<BondSlots;++i) if (p.bonds[i]!=NoCell) {
+            if (p.bonds[i]==p.id || !std::isfinite(p.bondLengths[i]) || p.bondLengths[i]<.1f || p.bondLengths[i]>80 ||
+                !std::isfinite(p.bondAngles[i]) || std::abs(p.bondAngles[i])>3.142f ||
+                std::find(p.bonds.begin(),p.bonds.begin()+i,p.bonds[i])!=p.bonds.begin()+i)
+                throw std::invalid_argument("invalid structural connection");
+        }
         const std::array<std::pair<const char*,float>,6> regulatory{{
             {"activator",p.activator},{"inhibitor",p.inhibitor},{"membrane",p.membrane},{"energy",p.energy},{"activity",p.activity},{"tension",p.tension}}};
         for (const auto& [name,value] : regulatory)
@@ -283,7 +303,7 @@ void accumulate(const Particle& p, const Particle& q, const Parameters& params, 
         force *= .65f + .45f*a + .25f*m;
         force -= params.pressure*pressure*w;
         const float cp=(dx*p.polarityX+dy*p.polarityY)/d, cq=(dx*q.polarityX+dy*q.polarityY)/d;
-        const float anisotropy=params.ecology ? .05f+.475f*(gp.elongation+gq.elongation) : params.anisotropy;
+        const float anisotropy=params.structure ? 0 : params.ecology ? .05f+.475f*(gp.elongation+gq.elongation) : params.anisotropy;
         force -= active*anisotropy*w*(cp*cp+cq*cq-1);
     }
     ax += dx / d * force*(params.ecology ? q.biomass : 1);
@@ -307,6 +327,7 @@ Particle integrate(Particle p, const Parameters& params, float ax, float ay) {
 template<class Neighbours>
 std::vector<Particle> step(const std::vector<Particle>& particles, const Parameters& params, ResourceField* resources, Neighbours neighbours) {
     std::vector<Perception> perception(particles.size());
+    const auto cells=indexCells(particles,params.structure);
     const auto social=params.pursuit>0 ? aggregateSocial(particles) : SocialField{};
     if (params.morphogenesis) for (std::size_t i=0;i<particles.size();++i) {
         const auto& p=particles[i]; auto& s=perception[i];
@@ -341,6 +362,7 @@ std::vector<Particle> step(const std::vector<Particle>& particles, const Paramet
         float ax=0,ay=0;
         neighbours(i,[&](std::size_t j) { if (i!=j) accumulate(particles[i],particles[j],params,ax,ay,perception[i],perception[j]); });
         Particle p=transported[i];
+        if (params.structure) updateStructure(p,cells,params,ax,ay);
         p.intake=p.growth=p.food=p.foraging=0;
         const float effort=params.differentiation ? .15f+2.55f*p.movement : 1;
         const float pursuit=params.pursuit*(.5f+.5f*traits(p.genome).motility)*effort;

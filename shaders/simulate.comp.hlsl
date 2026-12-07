@@ -4,8 +4,10 @@
 [[vk::binding(2, 0)]] StructuredBuffer<uint> links : register(t2, space0);
 [[vk::binding(3, 0)]] StructuredBuffer<Perception> perception : register(t3, space0);
 [[vk::binding(4, 0)]] StructuredBuffer<ResourceCell> resources : register(t4, space0);
+[[vk::binding(5, 0)]] StructuredBuffer<uint2> idMap : register(t5, space0);
 [[vk::binding(0, 1)]] RWStructuredBuffer<Particle> output : register(u0, space1);
 [[vk::binding(0, 2)]] cbuffer Sim : register(b0, space2) { SIM_UNIFORMS };
+#include "structure.hlsl"
 float foodAt(int2 cell) {
     cell=(cell+int2(64,40))%int2(64,40);
     ResourceCell c=resources[cell.x+cell.y*64];
@@ -76,7 +78,7 @@ void main(uint3 tid : SV_DispatchThreadID) {
                             f*=.65+.45*a+.25*m;
                             f-=mechanics.y*pressure*w;
                             float cp=dot(d/dist,p.polarity.xy), cq=dot(d/dist,q.polarity.xy);
-                            float anisotropy=ecology ? .05+.475*(gp.x+gq.x) : mechanics.z;
+                            float anisotropy=structural.w>=0 ? 0 : ecology ? .05+.475*(gp.x+gq.x) : mechanics.z;
                             f-=active*anisotropy*w*(cp*cp+cq*cq-1);
                         }
                         force += d / dist * f*(ecology ? q.life.x : 1);
@@ -86,6 +88,7 @@ void main(uint3 tid : SV_DispatchThreadID) {
             }
         }
     }
+    if (structural.w>=0) applyStructure(p,force);
     // Keep social temporaries outside the neighbor traversal's live ranges.
     // Earlier placement reproduced device loss on NVIDIA 615.71.09 in long runs.
     float2 socialForce=0;
@@ -147,7 +150,8 @@ void main(uint3 tid : SV_DispatchThreadID) {
         }
     }
     if (ecology) {
-        float growth=min(max(0.0,2-p.life.x),min(lifecycle.x*world.w*work,max(0.0,p.polarity.z-habitat.w)));
+        float opportunity=structural.w>=0 ? smoothstep(.1,.35,p.feedingStats.z) : 1;
+        float growth=min(max(0.0,2-p.life.x),min(lifecycle.x*world.w*work*opportunity,max(0.0,p.polarity.z-habitat.w)));
         p.life.x+=growth; p.polarity.z=max(0.0,p.polarity.z-growth);
         p.feedingStats.y=growth/world.w;
         p.life.y=p.polarity.z<.015 && work<.2 ? p.life.y+world.w : max(0.0,p.life.y-2*world.w);

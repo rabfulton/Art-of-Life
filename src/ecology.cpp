@@ -72,7 +72,9 @@ std::vector<Particle> seedEcosystem(std::uint32_t count,std::uint32_t seed) {
 void grow(Particle& p,const Parameters& params) {
     p.growth=0;
     if (!params.ecology) return;
-    const float growth=std::min({std::max(0.0f,2-p.biomass),params.growthRate*TickDt*p.activity,
+    const float food=std::clamp((p.food-.1f)/.25f,0.0f,1.0f);
+    const float opportunity=params.structure ? food*food*(3-2*food) : 1;
+    const float growth=std::min({std::max(0.0f,2-p.biomass),params.growthRate*TickDt*p.activity*opportunity,
         std::max(0.0f,p.energy-params.growthReserve)/BiomassCost});
     p.biomass+=growth; p.energy=std::max(0.0f,p.energy-growth*BiomassCost);
     p.growth=growth/TickDt;
@@ -123,7 +125,7 @@ void ecologyStep(std::vector<Particle>& state,const Parameters& params,ResourceF
     std::erase_if(state,[](const auto& p) { return p.biomass<=0; });
     const unsigned parents=static_cast<unsigned>(state.size());
     for (unsigned i=0;i<parents;++i) {
-        if (state[i].biomass<1.8f || state[i].energy<.18f) continue;
+        if (state[i].biomass<1.8f || state[i].energy<.18f || (params.structure && bondDegree(state[i])>=3)) continue;
         if (state.size()>=capacity || stats.nextId==0xffffffffu) { ++stats.capacityHits; continue; }
         auto& p=state[i];
         Particle child=p;
@@ -143,8 +145,11 @@ void ecologyStep(std::vector<Particle>& state,const Parameters& params,ResourceF
         // Separate daughters along the local director. No body centre or shape
         // is used, and splitting conserves biomass and pair mean position.
         const float offset=.9f*std::sqrt(p.biomass);
-        child.x=wrap(p.x+offset*p.polarityX,WorldWidth); child.y=wrap(p.y+offset*p.polarityY,WorldHeight);
-        p.x=wrap(p.x-offset*p.polarityX,WorldWidth); p.y=wrap(p.y-offset*p.polarityY,WorldHeight);
+        if (params.structure) attachDaughter(p,child);
+        else {
+            child.x=wrap(p.x+offset*p.polarityX,WorldWidth); child.y=wrap(p.y+offset*p.polarityY,WorldHeight);
+            p.x=wrap(p.x-offset*p.polarityX,WorldWidth); p.y=wrap(p.y-offset*p.polarityY,WorldHeight);
+        }
         child.starvation=p.starvation=0;
         state.push_back(child); ++stats.births;
     }

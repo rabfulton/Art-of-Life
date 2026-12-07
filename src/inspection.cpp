@@ -6,7 +6,7 @@
 
 namespace al {
 void Inspection::clear() { particles_.clear(); roots_.clear(); bodies_.clear(); heads_.clear(); next_.clear(); nx_=ny_=0; tick_=0; }
-void Inspection::update(std::vector<Particle> particles, std::uint64_t tick, float radius, std::stop_token stop) {
+void Inspection::update(std::vector<Particle> particles, std::uint64_t tick, float radius, std::stop_token stop,bool structural) {
     if (stop.stop_requested()) return;
     validateParticles(particles,true);
     if (!std::isfinite(radius) || radius<1 || radius>80) throw std::invalid_argument("invalid body connection radius");
@@ -25,8 +25,21 @@ void Inspection::update(std::vector<Particle> particles, std::uint64_t tick, flo
         const auto c=cell(particles[i]); const auto key=c[0]+c[1]*nx;
         next[i]=heads[key]; heads[key]=static_cast<int>(i);
     }
+    if (structural) {
+        std::unordered_map<std::uint32_t,unsigned> ids;
+        for (unsigned i=0;i<particles.size();++i) ids.emplace(particles[i].id,i);
+        for (unsigned i=0;i<particles.size();++i) {
+            if (stop.stop_requested()) return;
+            for (auto id:particles[i].bonds) {
+                const auto found=ids.find(id);
+                if (found==ids.end()) continue;
+                const auto a=find(i),b=find(found->second);
+                if (a!=b) parent[std::max(a,b)]=std::min(a,b);
+            }
+        }
+    }
     std::uint64_t candidates=0;
-    for (unsigned i=0;i<particles.size();++i) {
+    if (!structural) for (unsigned i=0;i<particles.size();++i) {
         if (stop.stop_requested()) return;
         const auto c=cell(particles[i]);
         for (int y=-1;y<=1;++y) for (int x=-1;x<=1;++x) {

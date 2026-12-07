@@ -9,7 +9,7 @@ void main(uint3 tid : SV_DispatchThreadID) {
     Particle p=state[tid.x];
     if (p.life.x<=0) return;
     uint index; InterlockedAdd(stats[0].emitted,1,index);
-    if (p.life.x>=1.8 && p.polarity.z>=.18 && stats[0].nextId<0xffffffff-counts.x) {
+    if (p.life.x>=1.8 && p.polarity.z>=.18 && stats[0].nextId<0xffffffff-counts.x && (structural.w<0 || bondDegree(p)<3)) {
         uint ticket; InterlockedAdd(stats[0].candidates,1,ticket);
         if (ticket<counts.x-stats[0].parents) {
             Particle child=p;
@@ -30,7 +30,8 @@ void main(uint3 tid : SV_DispatchThreadID) {
             p.life.x*=.5; child.life.x=p.life.x;
             p.polarity.z=(p.polarity.z-.04)*.5; child.polarity.z=p.polarity.z;
             float2 offset=.9*sqrt(p.life.x)*p.polarity.xy;
-            child.motion.xy=p.motion.xy+offset; p.motion.xy-=offset;
+            if (structural.w>=0) attachDaughter(p,child);
+            else { child.motion.xy=p.motion.xy+offset; p.motion.xy-=offset; }
             child.motion.xy-=floor(child.motion.xy/world.xy)*world.xy;
             p.motion.xy-=floor(p.motion.xy/world.xy)*world.xy;
             child.motion.xy=float2(child.motion.x>=world.x ? 0 : max(0.0,child.motion.x),child.motion.y>=world.y ? 0 : max(0.0,child.motion.y));

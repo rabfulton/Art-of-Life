@@ -56,7 +56,7 @@ private:
     Resource<SDL_GPUDevice> device_;
     Resource<SDL_Window> claim_;
     SDL_Window* window_{};
-    Resource<SDL_GPUBuffer> particles_[2], heads_, links_, social_, perception_, resources_, resourcesNext_, uiBuffer_;
+    Resource<SDL_GPUBuffer> particles_[2], heads_, links_, social_, idTable_, perception_, resources_, resourcesNext_, uiBuffer_;
     Resource<SDL_GPUBuffer> ecologyStats_;
     Resource<SDL_GPUTransferBuffer> uiUpload_;
     Resource<SDL_GPUComputePipeline> clear_, index_, perceive_, transport_, supply_, plants_, demand_, allocate_, simulate_;

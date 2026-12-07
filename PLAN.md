@@ -28,8 +28,11 @@ see [DIFFERENTIATION.md](DIFFERENTIATION.md). Growing mineral-limited plant biom
 grazing, finite-range food seeking and food-funded body expansion are implemented;
 see [PLANTS_AND_FORAGING.md](PLANTS_AND_FORAGING.md), and
 [PURSUIT_AND_REGROWTH.md](PURSUIT_AND_REGROWTH.md) for slower food recovery and
-energy-funded collective chasing. Next research milestones include
-body-level reproduction/ancestry, held-out adaptive-advantage experiments,
+energy-funded collective chasing. Persistent connections, angular memory and
+directional division are implemented in the experimental Tissue environment;
+see [STRUCTURAL_TISSUE.md](STRUCTURAL_TISSUE.md). Next research milestones include
+local neural developmental controllers, body-level reproduction/ancestry,
+held-out adaptive-advantage experiments,
 predation/other resource strategies, checkpoints and specimen discovery tools.
 
 ## Purpose

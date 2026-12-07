@@ -2,6 +2,8 @@
 
 Version 0.7 responds to overly fast food regeneration and brings some of the
 original Pursuit preset's nonreciprocal movement into the living Ecosystem.
+This records the 0.7 checkpoint; [STRUCTURAL_TISSUE.md](STRUCTURAL_TISSUE.md)
+describes the 0.8 structural extension and current state layout.
 
 ## Food recovery
 

@@ -107,7 +107,8 @@ void allocateResources(const std::vector<Particle>& particles, const Parameters&
     for (auto& cell : field) {
         const float demand=cell.demand/DemandScale;
         auto& food=params.vegetation ? cell.plants : cell.fuel;
-        const float taken=std::min(food,demand);
+        const float available=std::max(0.0f,food-(params.vegetation ? params.plantRefuge : 0));
+        const float taken=std::min(available,demand);
         cell.allocation=demand>0 ? paidFraction(taken,demand) : 0;
         food=std::max(0.0f,food-taken); cell.grazed+=taken;
     }

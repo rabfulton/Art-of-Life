@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <string_view>
 #include <vector>
+#include <unordered_map>
 
 namespace al {
 constexpr float WorldWidth = 1024.0f;
@@ -12,6 +13,8 @@ constexpr float WorldHeight = 640.0f;
 constexpr float TickDt = 1.0f / 120.0f;
 constexpr std::uint32_t SpeciesCount = 4;
 constexpr std::uint32_t MaxParticles = 262144;
+constexpr std::uint32_t NoCell=0xffffffffu;
+constexpr unsigned BondSlots=8;
 
 // Matches HLSL StructuredBuffer layout. Identity is independent of storage order.
 struct alignas(16) Particle {
@@ -26,11 +29,16 @@ struct alignas(16) Particle {
     float feeding=1.0f/3, movement=1.0f/3, energyFlux=0;
     std::uint32_t regulatoryGenome=128u|(128u<<8)|(191u<<16)|(191u<<24);
     float intake=0, growth=0, food=0, foraging=0;
+    std::array<std::uint32_t,BondSlots> bonds{NoCell,NoCell,NoCell,NoCell,NoCell,NoCell,NoCell,NoCell};
+    std::array<float,BondSlots> bondLengths{},bondAngles{};
+    float bondFrame=0,bondStrain=0,bondCount=0,bondPadding=0;
 };
-static_assert(sizeof(Particle) == 112);
+static_assert(sizeof(Particle) == 224);
 static_assert(offsetof(Particle,tension)==24 && offsetof(Particle,activator)==32 && offsetof(Particle,polarityX)==48);
 static_assert(offsetof(Particle,feeding)==80 && offsetof(Particle,regulatoryGenome)==92);
 static_assert(offsetof(Particle,intake)==96);
+static_assert(offsetof(Particle,bonds)==112 && offsetof(Particle,bondLengths)==144 && offsetof(Particle,bondAngles)==176);
+static_assert(offsetof(Particle,bondFrame)==208);
 
 struct alignas(16) Perception {
     float density{}, activator{}, inhibitor{}, weight{};
@@ -61,6 +69,9 @@ struct Parameters {
     bool vegetation=false;
     float plantGrowth=.08f, plantSpread=.02f, growthReserve=.3f;
     float pursuit=0;
+    bool structure=false;
+    float bondStrength=2.5f,bendStrength=8,bondBreak=2.6f;
+    float plantRefuge=0;
 };
 
 constexpr unsigned ResourceWidth = 64, ResourceHeight = 40, ResourceCount = ResourceWidth * ResourceHeight;
@@ -119,10 +130,20 @@ std::uint32_t energyDemand(const Particle& p, const Parameters& params);
 void allocateResources(const std::vector<Particle>& particles, const Parameters& params, ResourceField& resources);
 EnergyBudget metabolize(Particle& particle, const Parameters& params, const ResourceCell& cell,float pursuitEffort=0);
 
-enum class Preset { Membranes, Pursuit, Symbiosis, Protocells, Filaments, Ecosystem };
+enum class Preset { Membranes, Pursuit, Symbiosis, Protocells, Filaments, Ecosystem, Tissue };
 std::string_view presetName(Preset preset);
 Parameters parametersFor(Preset preset);
 std::vector<Particle> seedParticles(std::uint32_t count, std::uint32_t seed, bool bodies = false);
+std::vector<Particle> seedTissue(std::uint32_t count,std::uint32_t seed);
+void connectCells(Particle& a,Particle& b);
+unsigned bondDegree(const Particle& p);
+float growthHeading(const Particle& p);
+void attachDaughter(Particle& parent,Particle& child);
+struct StructuralForce { float x{},y{},frame{},strain{}; unsigned degree{}; };
+using CellIndex=std::unordered_map<std::uint32_t,const Particle*>;
+CellIndex indexCells(const std::vector<Particle>& particles,bool enabled=true);
+StructuralForce structuralForce(const Particle& p,const CellIndex& cells,const Parameters& params);
+void updateStructure(Particle& p,const CellIndex& cells,const Parameters& params,float& ax,float& ay);
 std::vector<Particle> exciseDisk(const std::vector<Particle>& particles, float x, float y, float radius);
 float wrap(float value, float extent);
 float displacement(float value, float extent);

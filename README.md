@@ -15,6 +15,12 @@ See [PLANTS_AND_FORAGING.md](PLANTS_AND_FORAGING.md) for equations and controlle
 growth/foraging experiments.
 Ecosystem also includes energy-funded cyclic chasing/evasion inspired by Pursuit,
 with slower plant recovery. See [PURSUIT_AND_REGROWTH.md](PURSUIT_AND_REGROWTH.md).
+A separate **Tissue** environment (key **7**) adds persistent cell connections,
+angular shape memory and local directional growth. Press **B** to compare with
+structural forces disabled. Tissue limits expansion in depleted patches and
+retains mineral-funded plant rootstock after grazing. This is the mechanical foundation for evolved
+controllers; its branching founders and growth rule are currently constructed.
+See [STRUCTURAL_TISSUE.md](STRUCTURAL_TISSUE.md) for the model and experiments.
 The earlier five presets remain available as baselines and controlled experiments.
 See [ECOSYSTEM.md](ECOSYSTEM.md) for the lifecycle, heredity, measurements and limits.
 
@@ -58,7 +64,7 @@ future work. macOS does not currently have an out-of-the-box build.
 ## Explore
 
 The default world starts with 8,192 material patches in the Ecosystem preset, a
-1024 by 640 periodic domain, and seed 42. Choose a preset using keys 1–6.
+1024 by 640 periodic domain, and seed 42. Choose a preset using keys 1–7.
 Preset changes reset to the same
 seed so comparisons start from the same particle configuration.
 
@@ -70,6 +76,8 @@ seed so comparisons start from the same particle configuration.
 | 1 / 2 / 3 | Original Membranes / Pursuit / Symbiosis presets |
 | 4 / 5 | Active Protocells / Filaments presets |
 | 6 | Growing, reproducing Ecosystem with inherited traits |
+| 7 | Tissue with persistent connections, angular memory and directional division |
+| B / Memory button | Toggle structural forces in Tissue; R reseeds with the current setting |
 | V | Cycle microscope / particles / density / regulation / energy / nutrients / roles |
 | Q | Show the nutrient and decomposing-remains map |
 | L / Roles tab | Show feeding (teal), movement (amber), support (violet) investment |
@@ -187,7 +195,7 @@ ctest --test-dir build --output-on-failure
   snapshots, and preserved food state after wounds.
 - Shader checks validate SPIR-V and SDL resource bindings, constant-buffer
   offsets, combined image samplers, and particle stride.
-- Render checks exercise all five views and verify that the central simulation
+- Render checks exercise all seven views and verify that the central simulation
   image contains visible, unsaturated content and changes between views.
 - GPU tests return **77 (skipped)** if the video/device cannot initialise.
   Inspect CTest's skipped-test summary; a skip is not a GPU validation pass.
@@ -238,8 +246,8 @@ Each baseline GPU tick has **three separate compute passes**:
 Morphogenesis adds a perception pass between indexing and simulation. It computes
 local density, signal averages, and geometry into a separate buffer, so mechanics
 can read completed measurements for both particles in each pair. Particle state
-is now 112 bytes, including biomass, ancestry, effort allocation, regulatory DNA
-and feeding diagnostics; perception is 48 bytes per particle, including local contact conductance.
+is now 224 bytes, including biomass, ancestry, effort allocation, regulatory DNA,
+feeding diagnostics and eight stable connections with rest lengths/angles; perception is 48 bytes per particle, including local contact conductance.
 Energy-enabled models also reset/replenish a food field, accumulate integer demand,
 and allocate food in three separate compute passes before development.
 Ecosystem also inserts a conservative transport pass after perception and before
@@ -265,6 +273,7 @@ within tolerance; long-term comparisons should use statistical measurements.
 | --- | --- |
 | `src/model.*` | Parameters, repeatable seeding, validation, CPU reference |
 | `src/energy.cpp` | Food allocation, energy reserves, paid activity |
+| `src/structure.cpp` | Stable connections, elastic shape memory and directional division |
 | `src/social.cpp` | Periodic family sensing and bounded pursuit/evasion signals |
 | `src/ecology.cpp` | Genome traits, growth, lifecycle reference and contact diagnostics |
 | `src/development.cpp` | Local effort regulation and contact conductance |

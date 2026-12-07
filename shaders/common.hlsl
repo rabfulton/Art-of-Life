@@ -12,6 +12,10 @@ struct Particle {
     float energyFlux; // signed reserve transfer per simulated second
     uint regulatoryGenome;
     float4 feedingStats; // uptake/s, growth/s, sampled edible concentration, alignment to food
+    uint bonds[8];
+    float bondLengths[8];
+    float bondAngles[8];
+    float4 structureState; // material frame angle, mean length strain, live degree, padding
 };
 
 struct ResourceCell {
@@ -68,13 +72,42 @@ struct Perception {
     float4 mechanics; /* target density, pressure, anisotropy, alignment */ \
     float4 regulation; /* diffusion, response, motility, signals enabled */ \
     float4 energetics; /* uptake, maintenance, signal cost, motion cost */ \
-    float4 feeding; /* source rate, enabled, capacity, reserved */ \
+    float4 feeding; /* source rate, enabled, capacity, protected plant biomass */ \
     float4 behavior; /* contraction, chemotaxis, activation/recovery enabled, ecology */ \
     float4 lifecycle; /* growth, starvation delay, mutation probability, recycle yield */ \
     float4 recycling; /* decay, mineralization, reserved, reserved */ \
     float4 development; /* differentiation enabled, energy sharing rate, role response, pursuit */ \
-    float4 habitat; /* vegetation enabled, plant growth, plant spread, consumer retained reserve */
+    float4 habitat; /* vegetation enabled, plant growth, plant spread, consumer retained reserve */ \
+    float4 structural; /* spring stiffness, angular stiffness, stretch limit, ID hash mask (-1 disables) */
 
 float2 periodicDelta(float2 d, float2 extent) {
     return d - floor(d / extent + 0.5) * extent;
+}
+float wrapAngle(float a) { return a-floor(a/6.28318530718+.5)*6.28318530718; }
+uint bondDegree(Particle p) {
+    uint degree=0;
+    for (uint i=0;i<8;++i) degree+=p.bonds[i]!=0xffffffff;
+    return degree;
+}
+float growthHeading(Particle p) {
+    float2 sum=0; float first=0; uint degree=0;
+    for (uint i=0;i<8;++i) if (p.bonds[i]!=0xffffffff) {
+        sum+=float2(cos(p.bondAngles[i]),sin(p.bondAngles[i])); first=p.bondAngles[i]; ++degree;
+    }
+    if (!degree) return atan2(p.polarity.y,p.polarity.x);
+    if (degree==1) return p.structureState.x+first+3.14159265359+.35*(traits(p.genome).x-.5);
+    if (length(sum)<.05) return p.structureState.x+first+((p.tags.y&1)!=0 ? 1.57079632679 : -1.57079632679);
+    return p.structureState.x+atan2(-sum.y,-sum.x);
+}
+void attachDaughter(inout Particle p,inout Particle child) {
+    float a=growthHeading(p); float2 d=2.5*float2(cos(a),sin(a));
+    child.motion.xy=p.motion.xy+d; p.motion.xy-=d;
+    uint slot=0;
+    for (uint i=0;i<8;++i) { child.bonds[i]=0xffffffff; child.bondLengths[i]=child.bondAngles[i]=0; }
+    for (uint j=0;j<8;++j) if (p.bonds[j]==0xffffffff) { slot=j; break; }
+    p.bonds[slot]=child.tags.y; child.bonds[0]=p.tags.y;
+    p.bondLengths[slot]=child.bondLengths[0]=5;
+    p.bondAngles[slot]=wrapAngle(a-p.structureState.x);
+    child.bondAngles[0]=wrapAngle(a+3.14159265359-child.structureState.x);
+    p.structureState.z=bondDegree(p); child.structureState.yz=float2(0,1);
 }

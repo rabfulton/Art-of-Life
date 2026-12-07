@@ -5,7 +5,7 @@
 #include <string_view>
 
 namespace al {
-enum class Action { Pause, Step, Reset, Membranes, Pursuit, Symbiosis, Protocells, Filaments, Ecosystem, Microscope, Particles, Density, Regulation, Energy, Nutrients, Roles, Plants, Chasing, Info, Inspection, Feeding, Theme, Slower, Faster, Capture };
+enum class Action { Pause, Step, Reset, Membranes, Pursuit, Symbiosis, Protocells, Filaments, Ecosystem, Tissue, Structure, Microscope, Particles, Density, Regulation, Energy, Nutrients, Roles, Plants, Chasing, Info, Inspection, Feeding, Theme, Slower, Faster, Capture };
 struct UiState {
     Parameters parameters;
     Preset preset{};

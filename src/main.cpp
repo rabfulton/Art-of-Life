@@ -2,6 +2,7 @@
 #include "overlay.hpp"
 #include "plant_experiments.hpp"
 #include "social_experiments.hpp"
+#include "structure_experiments.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -35,7 +36,7 @@ struct Options {
     std::optional<std::uint32_t> inspectId;
     unsigned frameLimit=0;
     unsigned warmupTicks=0;
-    bool profile=false, noInspection=false, plantTest=false,socialTest=false;
+    bool profile=false, noInspection=false, plantTest=false,socialTest=false,structureTest=false,noBonds=false;
     bool darkMode=true;
     bool infoOpen=false;
     bool noActive=false, noContraction=false, noChemotaxis=false, noMotility=false, feedingCycle=false;
@@ -46,7 +47,7 @@ struct Options {
     bool noDifferentiation=false,noSharing=false,noPursuit=false;
     std::optional<float> pursuit;
     bool noPlantGrowth=false,noPlantSpread=false,hidePlants=false;
-    std::optional<float> plantGrowth,plantSpread,growthReserve;
+    std::optional<float> plantGrowth,plantSpread,growthReserve,plantRefuge;
     std::optional<float> growthRate,mutationRate;
 };
 float realNumber(std::string_view value, float lo, float hi, const char* name) {
@@ -75,6 +76,8 @@ Options parse(int argc, char** argv) {
         else if (arg=="--headless") options.headless=true;
         else if (arg=="--self-test") options.selfTest=options.headless=true;
         else if (arg=="--self-test-plants") options.plantTest=options.headless=true;
+        else if (arg=="--self-test-structure") options.structureTest=options.headless=true;
+        else if (arg=="--no-bonds") options.noBonds=true;
         else if (arg=="--self-test-social") options.socialTest=options.headless=true;
         else if (arg=="--paused") options.paused=true;
         else if (arg=="--debug-gpu") options.debug=true;
@@ -93,6 +96,7 @@ Options parse(int argc, char** argv) {
         else if (arg=="--no-plant-growth") options.noPlantGrowth=true;
         else if (arg=="--no-plant-spread") options.noPlantSpread=true;
         else if (arg=="--hide-plants") options.hidePlants=true;
+        else if (arg=="--plant-refuge") options.plantRefuge=realNumber(value(),0,2,"protected plant rootstock");
         else if (arg=="--plant-growth") options.plantGrowth=realNumber(value(),0,4,"plant growth rate");
         else if (arg=="--plant-spread") options.plantSpread=realNumber(value(),0,2,"plant spreading rate");
         else if (arg=="--growth-reserve") options.growthReserve=realNumber(value(),0,1,"retained growth reserve");
@@ -145,7 +149,8 @@ Options parse(int argc, char** argv) {
             else if (preset=="protocells") options.preset=al::Preset::Protocells;
             else if (preset=="filaments") options.preset=al::Preset::Filaments;
             else if (preset=="ecosystem") options.preset=al::Preset::Ecosystem;
-            else throw std::invalid_argument("preset must be membranes, pursuit, symbiosis, protocells, filaments, or ecosystem");
+            else if (preset=="tissue") options.preset=al::Preset::Tissue;
+            else throw std::invalid_argument("preset must be membranes, pursuit, symbiosis, protocells, filaments, ecosystem, or tissue");
         } else throw std::invalid_argument("unknown option: "+std::string(arg));
     }
     if (options.count==0) throw std::invalid_argument("particle count must be positive");
@@ -159,11 +164,11 @@ Options parse(int argc, char** argv) {
 }
 
 void help() {
-    std::cout<<"Artificial Life Lab 0.7 - ecological chasing and slow regrowth\n\n"
+    std::cout<<"Artificial Life Lab 0.8 - persistent structural tissue\n\n"
         "Usage: artlife [--particles N] [--seed N] [--preset NAME] [--paused] [--debug-gpu]\n"
         "       artlife --headless [--ticks N] [--capture image.bmp] [--view NAME] [options]\n"
         "       artlife --self-test\n\n"
-        "Presets: membranes, pursuit, symbiosis, protocells, filaments, ecosystem. Default: 8192 patches, ecosystem, seed 42.\n"
+        "Presets: membranes, pursuit, symbiosis, protocells, filaments, ecosystem, tissue. Default: 8192 patches, ecosystem, seed 42.\n"
         "Views: microscope (transmitted stain), particles, density, regulation, energy, nutrients, roles.\n"
         "Energy: --no-energy, --no-feeding, --initial-energy 0..1. Inspection: --inspect-id N (headless capture).\n"
         "Camera: --zoom 0.65..12.\n"
@@ -175,11 +180,12 @@ void help() {
         "Time series: --trace metrics.csv (headless, each simulated second); --feeding-cycle (on/off/on thirds).\n"
         "Ecology: --capacity N, --growth-rate 0..0.5, --mutation-rate 0..1, --no-growth, --no-mutations, --no-recycling, --uniform-founders.\n"
         "Development: --no-differentiation fixes neutral effort; --no-sharing disables local energy exchange.\n"
+        "Structure: --preset tissue, --no-bonds, --plant-refuge 0..2 (Tissue 0.4), --self-test-structure.\n"
         "Plants: --plant-growth 0..4, --plant-spread 0..2, --no-plant-growth, --no-plant-spread, --hide-plants.\n"
         "Pursuit: --pursuit 0..4 (Ecosystem default 1.8), --no-pursuit. Plant defaults: growth 0.08, spread 0.02.\n"
         "Growth: --growth-reserve 0..1 (Ecosystem default 0.35). --self-test-plants runs controlled GPU experiments.\n"
-        "Controls: Space pause, N single tick, R reseed, 1-6 preset, V view, Q nutrients, D wound at cursor,\n"
-        "          I information, H mouseover checkbox, L roles, C chasing, P plant backdrop, G nutrient supply, [/] speed, F home, S screenshot, scroll zoom, drag to pan, Esc quit.\n"
+        "Controls: Space pause, N single tick, R reseed, 1-7 preset, V view, Q nutrients, D wound at cursor,\n"
+        "          I information, H mouseover checkbox, L roles, C chasing, B structural mechanics, P plant backdrop, G nutrient supply, [/] speed, F home, S screenshot, scroll zoom, drag to pan, Esc quit.\n"
         "Headless mode exits 77 if no Vulkan device is available (CTest skip).\n";
 }
 
@@ -204,16 +210,18 @@ al::Parameters configured(const Options& options, al::Preset preset) {
     if (options.pursuit) params.pursuit=*options.pursuit;
     if (options.noPursuit || options.noActive || options.noMotility) params.pursuit=0;
     if (options.plantGrowth) params.plantGrowth=*options.plantGrowth;
+    if (options.plantRefuge) params.plantRefuge=*options.plantRefuge;
     if (options.plantSpread) params.plantSpread=*options.plantSpread;
     if (options.growthReserve) params.growthReserve=*options.growthReserve;
     if (options.noPlantGrowth) params.plantGrowth=0;
     if (options.noPlantSpread) params.plantSpread=0;
+    if (options.noBonds) params.bondStrength=params.bendStrength=0;
     al::validateParameters(params);
     return params;
 }
 
 std::vector<al::Particle> initialState(const Options& options, const al::Parameters& params) {
-    auto state=params.ecology ? al::seedEcosystem(options.count,options.seed) : al::seedParticles(options.count,options.seed,params.morphogenesis);
+    auto state=params.structure ? al::seedTissue(options.count,options.seed) : params.ecology ? al::seedEcosystem(options.count,options.seed) : al::seedParticles(options.count,options.seed,params.morphogenesis);
     for (auto& p : state) p.energy=options.initialEnergy;
     if (params.vegetation) {
         const auto environment=al::seedResources(true,options.seed);
@@ -524,7 +532,7 @@ void traceSample(std::ostream& out, al::Gpu& gpu, unsigned tick, const al::Param
         if (s.n && byId[particles[j].id]) deformation+=std::pow(delta[j].first-s.x/s.n,2)+std::pow(delta[j].second-s.y/s.n,2);
     }
     const double n=std::max<std::size_t>(1,particles.size()),elapsed=std::max(TickDt,(tick-previousTick)*TickDt);
-    Inspection inspection; inspection.update(particles,tick,params.radius*.35f);
+    Inspection inspection; inspection.update(particles,tick,params.radius*.35f,{},params.structure);
     std::unordered_set<unsigned> bodies;
     unsigned largest=0;
     double withinBodyVariation=0,bodyRadius=0;
@@ -536,13 +544,18 @@ void traceSample(std::ostream& out, al::Gpu& gpu, unsigned tick, const al::Param
         largest=std::max(largest,hit->body.patches);
     }
     double biomass=0,detritus=0,injected=0,plantMass=0,production=0,grazed=0,intake=0,growth=0,alignment=0;
-    unsigned growing=0;
+    unsigned growing=0,branches=0,connections=0; double bondStrain=0;
+    const auto cellIndex=indexCells(particles,params.structure);
     std::unordered_set<std::uint64_t> genotypes;
     std::unordered_set<std::uint32_t> regulatoryGenotypes;
     double feeding=0,movement=0,flux=0,edgeFeeding=0,coreFeeding=0;
     unsigned edgeCount=0,coreCount=0;
     unsigned generation=0;
     for (const auto& p : particles) {
+        if (params.structure) {
+            branches+=bondDegree(p)>=3; bondStrain+=p.bondStrain;
+            for (const auto id:p.bonds) if (id!=NoCell && p.id<id && cellIndex.contains(id)) ++connections;
+        }
         biomass+=p.biomass; genotypes.insert((static_cast<std::uint64_t>(p.regulatoryGenome)<<32)|p.genome);
         regulatoryGenotypes.insert(p.regulatoryGenome); generation=std::max(generation,p.generation);
         feeding+=p.feeding; movement+=p.movement; flux+=std::abs(p.energyFlux);
@@ -565,7 +578,7 @@ void traceSample(std::ostream& out, al::Gpu& gpu, unsigned tick, const al::Param
        <<','<<feeding/n<<','<<movement/n<<','<<(particles.empty() ? 0 : std::max(0.0,1-feeding/n-movement/n))<<','<<withinBodyVariation/n
        <<','<<edgeFeeding/std::max(1u,edgeCount)<<','<<coreFeeding/std::max(1u,coreCount)
        <<','<<flux/n<<','<<regulatoryGenotypes.size()<<','<<plantMass<<','<<production<<','<<grazed
-       <<','<<intake/n<<','<<growth/n<<','<<growing<<','<<alignment/n<<','<<bodyRadius/n<<'\n';
+       <<','<<intake/n<<','<<growth/n<<','<<growing<<','<<alignment/n<<','<<bodyRadius/n<<','<<connections<<','<<branches<<','<<bondStrain/n<<'\n';
     previous=particles; previousTick=tick;
 }
 
@@ -574,6 +587,7 @@ int headless(al::Gpu& gpu, const Options& options) {
     if (options.selfTest) return selfTest(gpu);
     if (options.plantTest) return plantExperiments(gpu,options.capture);
     if (options.socialTest) return socialExperiments(gpu,options.capture);
+    if (options.structureTest) return structureExperiments(gpu,options.capture);
     auto params=configured(options,options.preset);
     auto initial=initialState(options,params);
     const unsigned capacity=params.ecology ? (options.capacity ? options.capacity : std::min(MaxParticles,std::max(1024u,options.count*4))) : 0;
@@ -586,7 +600,7 @@ int headless(al::Gpu& gpu, const Options& options) {
     if (!options.trace.empty()) {
         trace.open(options.trace);
         if (!trace) throw std::runtime_error("failed to open trace CSV");
-        trace<<"tick,seconds,feed_rate,mean_speed,activator,inhibitor,energy,activity,field_fuel,seed_translation_speed,seed_deformation_speed,seed_radius,seed_aspect,body_count,largest_body,population,biomass,births,deaths,mutations,genotypes,max_generation,detritus,injected,lineage_1,lineage_2,lineage_3,lineage_4,cross_family_contacts,feeding_effort,movement_effort,support_effort,within_body_variation,edge_feeding,core_feeding,mean_abs_flux,regulatory_genotypes,field_plants,plant_production,grazed,mean_intake,mean_growth,growing_patches,foraging_alignment,body_radius\n"<<std::setprecision(9);
+        trace<<"tick,seconds,feed_rate,mean_speed,activator,inhibitor,energy,activity,field_fuel,seed_translation_speed,seed_deformation_speed,seed_radius,seed_aspect,body_count,largest_body,population,biomass,births,deaths,mutations,genotypes,max_generation,detritus,injected,lineage_1,lineage_2,lineage_3,lineage_4,cross_family_contacts,feeding_effort,movement_effort,support_effort,within_body_variation,edge_feeding,core_feeding,mean_abs_flux,regulatory_genotypes,field_plants,plant_production,grazed,mean_intake,mean_growth,growing_patches,foraging_alignment,body_radius,bond_edges,branch_points,mean_bond_strain\n"<<std::setprecision(9);
         traceSample(trace,gpu,0,params,lastSample,lastSampleTick);
     }
     const auto start=std::chrono::steady_clock::now();
@@ -642,8 +656,13 @@ int headless(al::Gpu& gpu, const Options& options) {
     }
     if (!options.dump.empty()) {
         std::ofstream csv(options.dump);
-        csv<<"id,species,x,y,vx,vy,activator,inhibitor,membrane,density,polarity_x,polarity_y,energy,activity,tension,biomass,starvation,genome,parent_id,generation,feeding_effort,movement_effort,support_effort,energy_flux,regulatory_genome,intake,growth,sensed_food,foraging_alignment\n"<<std::setprecision(9);
-        for (const auto& p : state) csv<<p.id<<','<<p.species<<','<<p.x<<','<<p.y<<','<<p.vx<<','<<p.vy<<','<<p.activator<<','<<p.inhibitor<<','<<p.membrane<<','<<p.density<<','<<p.polarityX<<','<<p.polarityY<<','<<p.energy<<','<<p.activity<<','<<p.tension<<','<<p.biomass<<','<<p.starvation<<','<<p.genome<<','<<p.parentId<<','<<p.generation<<','<<p.feeding<<','<<p.movement<<','<<supportEffort(p)<<','<<p.energyFlux<<','<<p.regulatoryGenome<<','<<p.intake<<','<<p.growth<<','<<p.food<<','<<p.foraging<<'\n';
+        csv<<"id,species,x,y,vx,vy,activator,inhibitor,membrane,density,polarity_x,polarity_y,energy,activity,tension,biomass,starvation,genome,parent_id,generation,feeding_effort,movement_effort,support_effort,energy_flux,regulatory_genome,intake,growth,sensed_food,foraging_alignment,bond_count,bond_strain,bond_frame";
+        for (unsigned i=0;i<BondSlots;++i) csv<<",bond_"<<i<<",rest_"<<i<<",angle_"<<i;
+        csv<<'\n'<<std::setprecision(9);
+        for (const auto& p : state) { csv<<p.id<<','<<p.species<<','<<p.x<<','<<p.y<<','<<p.vx<<','<<p.vy<<','<<p.activator<<','<<p.inhibitor<<','<<p.membrane<<','<<p.density<<','<<p.polarityX<<','<<p.polarityY<<','<<p.energy<<','<<p.activity<<','<<p.tension<<','<<p.biomass<<','<<p.starvation<<','<<p.genome<<','<<p.parentId<<','<<p.generation<<','<<p.feeding<<','<<p.movement<<','<<supportEffort(p)<<','<<p.energyFlux<<','<<p.regulatoryGenome<<','<<p.intake<<','<<p.growth<<','<<p.food<<','<<p.foraging<<','<<p.bondCount<<','<<p.bondStrain<<','<<p.bondFrame;
+            for (unsigned i=0;i<BondSlots;++i) csv<<','<<p.bonds[i]<<','<<p.bondLengths[i]<<','<<p.bondAngles[i];
+            csv<<'\n';
+        }
         csv.close(); if (!csv) throw std::runtime_error("failed to write state CSV");
     }
     if (!options.capture.empty()) {
@@ -655,7 +674,7 @@ int headless(al::Gpu& gpu, const Options& options) {
             const auto found=std::find_if(state.begin(),state.end(),[&](const auto& p) { return p.id==*options.inspectId; });
             if (found==state.end()) throw std::invalid_argument("inspect ID is not in current state");
             camera.x=found->x; camera.y=found->y;
-            Inspection inspection; inspection.update(state,options.ticks,params.radius*.35f);
+            Inspection inspection; inspection.update(state,options.ticks,params.radius*.35f,{},params.structure);
             ui.inspection=inspection.hover(found->x,found->y,1);
             const auto canvas=Overlay::canvas(1440,900);
             mx=canvas.x+canvas.w*.5f; my=canvas.y+canvas.h*.5f;
@@ -732,9 +751,9 @@ int interactive(al::Gpu& gpu, SDL_Window* window, const Options& options) {
         case Action::Pause: state.paused=!state.paused; accumulator=0; break;
         case Action::Step: state.paused=true; step=true; accumulator=0; break;
         case Action::Reset: reset(); break;
-        case Action::Membranes: case Action::Pursuit: case Action::Symbiosis: case Action::Protocells: case Action::Filaments: case Action::Ecosystem:
+        case Action::Membranes: case Action::Pursuit: case Action::Symbiosis: case Action::Protocells: case Action::Filaments: case Action::Ecosystem: case Action::Tissue:
             state.preset=action==Action::Membranes ? Preset::Membranes : action==Action::Pursuit ? Preset::Pursuit :
-                action==Action::Symbiosis ? Preset::Symbiosis : action==Action::Protocells ? Preset::Protocells : action==Action::Filaments ? Preset::Filaments : Preset::Ecosystem;
+                action==Action::Symbiosis ? Preset::Symbiosis : action==Action::Protocells ? Preset::Protocells : action==Action::Filaments ? Preset::Filaments : action==Action::Tissue ? Preset::Tissue : Preset::Ecosystem;
             state.parameters=configured(options,state.preset);
             reset(); break;
         case Action::Microscope: state.mode=0; state.infoOpen=false; break;
@@ -744,6 +763,14 @@ int interactive(al::Gpu& gpu, SDL_Window* window, const Options& options) {
         case Action::Energy: state.mode=4; state.infoOpen=false; break;
         case Action::Nutrients: state.mode=5; state.infoOpen=false; break;
         case Action::Roles: state.mode=6; state.infoOpen=false; break;
+        case Action::Structure:
+            if (state.parameters.structure) {
+                const bool on=state.parameters.bondStrength>0 || state.parameters.bendStrength>0;
+                const auto defaults=parametersFor(state.preset);
+                state.parameters.bondStrength=on ? 0 : defaults.bondStrength;
+                state.parameters.bendStrength=on ? 0 : defaults.bendStrength;
+            }
+            break;
         case Action::Plants: state.plantsVisible=!state.plantsVisible; break;
         case Action::Chasing: {
             const float baseline=parametersFor(state.preset).pursuit;
@@ -805,6 +832,8 @@ int interactive(al::Gpu& gpu, SDL_Window* window, const Options& options) {
                 case SDLK_4: act(Action::Protocells); break;
                 case SDLK_5: act(Action::Filaments); break;
                 case SDLK_6: act(Action::Ecosystem); break;
+                case SDLK_7: act(Action::Tissue); break;
+                case SDLK_B: act(Action::Structure); break;
                 case SDLK_V: state.mode=(state.mode+1)%7; state.infoOpen=false; break;
                 case SDLK_L: state.mode=6; state.infoOpen=false; break;
                 case SDLK_P: act(Action::Plants); break;
@@ -893,8 +922,8 @@ int interactive(al::Gpu& gpu, SDL_Window* window, const Options& options) {
             const auto token=inspectionStop.get_token();
             const auto radius=state.parameters.radius*.35f;
             const auto generation=inspectionGeneration;
-            inspectionWorker=std::async(std::launch::async,[snapshot=std::move(*snapshot),radius,generation,token]() mutable {
-                Inspection result; result.update(std::move(snapshot.particles),snapshot.tick,radius,token);
+            inspectionWorker=std::async(std::launch::async,[snapshot=std::move(*snapshot),radius,generation,token,structural=state.parameters.structure]() mutable {
+                Inspection result; result.update(std::move(snapshot.particles),snapshot.tick,radius,token,structural);
                 return std::pair{generation,std::move(result)};
             });
         }

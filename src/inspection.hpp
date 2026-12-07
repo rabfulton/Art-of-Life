@@ -15,7 +15,7 @@ struct BodyStats {
 struct InspectionResult { Particle particle; BodyStats body; std::uint64_t tick{}; };
 class Inspection {
 public:
-    void update(std::vector<Particle> particles, std::uint64_t tick, float connectionRadius, std::stop_token stop = {});
+    void update(std::vector<Particle> particles, std::uint64_t tick, float connectionRadius, std::stop_token stop = {},bool structural=false);
     void clear();
     std::optional<InspectionResult> hover(float worldX, float worldY, float radius) const;
     std::uint64_t tick() const { return tick_; }

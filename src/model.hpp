@@ -1,0 +1,106 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <cstddef>
+#include <string_view>
+#include <vector>
+
+namespace al {
+constexpr float WorldWidth = 1024.0f;
+constexpr float WorldHeight = 640.0f;
+constexpr float TickDt = 1.0f / 120.0f;
+constexpr std::uint32_t SpeciesCount = 4;
+constexpr std::uint32_t MaxParticles = 262144;
+
+// Matches HLSL StructuredBuffer layout. Identity is independent of storage order.
+struct alignas(16) Particle {
+    float x{}, y{}, vx{}, vy{};
+    std::uint32_t species{}, id{};
+    float tension=0;
+    std::uint32_t genome{};
+    float activator = .25f, inhibitor = .15f, membrane = .5f, density = 0;
+    float polarityX = 1, polarityY = 0, energy = .75f, activity = 1;
+    float biomass=1, starvation=0;
+    std::uint32_t parentId=0xffffffffu, generation=0;
+};
+static_assert(sizeof(Particle) == 80);
+static_assert(offsetof(Particle,tension)==24 && offsetof(Particle,activator)==32 && offsetof(Particle,polarityX)==48);
+
+struct alignas(16) Perception {
+    float density{}, activator{}, inhibitor{}, weight{};
+    float outwardX{}, outwardY{}, polarityX{}, polarityY{};
+};
+static_assert(sizeof(Perception) == 32);
+
+struct Parameters {
+    float radius = 24.0f;
+    float strength = 42.0f;
+    float friction = 3.5f;
+    float maxSpeed = 55.0f;
+    float repulsion = 3.0f;
+    std::array<float, 16> attraction{};
+    bool morphogenesis = false, signals = true;
+    float targetDensity = 16, pressure = 2, anisotropy = .15f, alignment = 3;
+    float diffusion = 2, response = 2, motility = 0;
+    bool active = false;
+    float contraction = 0, chemotaxis = 0;
+    bool energyEnabled = false;
+    float uptakeRate = .18f, maintenance = .06f, signalCost = .025f, motionCost = .025f, feedRate = 6;
+    bool ecology=false;
+    float growthRate=.06f, deathDelay=20, mutationRate=.12f, recycleYield=.8f;
+    float decayRate=.015f, mineralization=.8f;
+};
+
+constexpr unsigned ResourceWidth = 64, ResourceHeight = 40, ResourceCount = ResourceWidth * ResourceHeight;
+constexpr float ResourceCapacity = 2, DemandScale = 65536;
+struct alignas(16) ResourceCell {
+    float fuel = ResourceCapacity, allocation = 0;
+    std::uint32_t demand = 0;
+    float supply = 1;
+    float detritus=0;
+    std::uint32_t recycled=0;
+    float injected=0;
+    std::uint32_t recycledFine=0;
+};
+static_assert(sizeof(ResourceCell)==32);
+using ResourceField = std::array<ResourceCell,ResourceCount>;
+constexpr float RecycleScale=4096, BiomassCost=1;
+constexpr float FineRecycleScale=16777216;
+struct Traits { float elongation{}, motility{}, metabolism{}, adhesion{}; };
+Traits traits(std::uint32_t genome);
+std::uint32_t packGenome(float elongation,float motility,float metabolism,float adhesion);
+struct alignas(16) EcologyStats {
+    std::uint32_t alive{}, parents{}, candidates{}, emitted{};
+    std::uint32_t nextId{}, births{}, deaths{}, mutations{};
+    std::uint32_t capacityHits{}, tick{}, reserved0{}, reserved1{};
+    std::array<std::uint32_t,4> lineages{};
+};
+static_assert(sizeof(EcologyStats)==64);
+std::vector<Particle> seedEcosystem(std::uint32_t count,std::uint32_t seed);
+void grow(Particle& p,const Parameters& params);
+void ecologyStep(std::vector<Particle>& particles,const Parameters& params,ResourceField& resources,
+                 EcologyStats& stats,unsigned capacity);
+std::uint64_t crossFamilyContacts(const std::vector<Particle>& particles,float radius);
+struct EnergyBudget { float uptake{}, maintenance{}, work{}; };
+ResourceField seedResources();
+void validateResources(const ResourceField& field);
+unsigned resourceIndex(float x, float y);
+struct FoodSample { float concentration{}, gradientX{}, gradientY{}; };
+FoodSample sampleFood(const ResourceField& field, float x, float y);
+std::uint32_t energyDemand(const Particle& p, const Parameters& params);
+void allocateResources(const std::vector<Particle>& particles, const Parameters& params, ResourceField& resources);
+EnergyBudget metabolize(Particle& particle, const Parameters& params, const ResourceCell& cell);
+
+enum class Preset { Membranes, Pursuit, Symbiosis, Protocells, Filaments, Ecosystem };
+std::string_view presetName(Preset preset);
+Parameters parametersFor(Preset preset);
+std::vector<Particle> seedParticles(std::uint32_t count, std::uint32_t seed, bool bodies = false);
+std::vector<Particle> exciseDisk(const std::vector<Particle>& particles, float x, float y, float radius);
+float wrap(float value, float extent);
+float displacement(float value, float extent);
+void validateParameters(const Parameters& parameters);
+void validateParticles(const std::vector<Particle>& particles,bool allowEmpty=false);
+std::vector<Particle> referenceStep(const std::vector<Particle>& particles, const Parameters& parameters, ResourceField* resources = nullptr);
+std::vector<Particle> gridStep(const std::vector<Particle>& particles, const Parameters& parameters, ResourceField* resources = nullptr);
+} // namespace al

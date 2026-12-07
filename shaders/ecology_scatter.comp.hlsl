@@ -1,0 +1,40 @@
+#include "common.hlsl"
+[[vk::binding(0,0)]] StructuredBuffer<Particle> state : register(t0,space0);
+[[vk::binding(0,1)]] RWStructuredBuffer<Particle> output : register(u0,space1);
+[[vk::binding(1,1)]] RWStructuredBuffer<EcologyStats> stats : register(u1,space1);
+[[vk::binding(0,2)]] cbuffer Sim : register(b0,space2) { SIM_UNIFORMS };
+[numthreads(128,1,1)]
+void main(uint3 tid : SV_DispatchThreadID) {
+    if (tid.x>=counts.x) return;
+    Particle p=state[tid.x];
+    if (p.life.x<=0) return;
+    uint index; InterlockedAdd(stats[0].emitted,1,index);
+    if (p.life.x>=1.8 && p.polarity.z>=.18 && stats[0].nextId<0xffffffff-counts.x) {
+        uint ticket; InterlockedAdd(stats[0].candidates,1,ticket);
+        if (ticket<counts.x-stats[0].parents) {
+            Particle child=p;
+            uint id; InterlockedAdd(stats[0].nextId,1,id);
+            child.tags.y=id; child.parentId=p.tags.y; child.generation=p.generation+1;
+            uint h=hash(id^p.genome^(stats[0].tick*0x9e3779b9));
+            if ((h&65535)/65536.0<lifecycle.z) {
+                uint shift=((h>>16)&3)*8;
+                int old=(child.genome>>shift)&255;
+                uint next=uint(clamp(old+((h&0x80000000)!=0 ? 12 : -12),0,255));
+                child.genome=(child.genome&~(255u<<shift))|(next<<shift);
+                if (child.genome!=p.genome) InterlockedAdd(stats[0].mutations,1);
+            }
+            p.life.x*=.5; child.life.x=p.life.x;
+            p.polarity.z=(p.polarity.z-.04)*.5; child.polarity.z=p.polarity.z;
+            float2 offset=.9*sqrt(p.life.x)*p.polarity.xy;
+            child.motion.xy=p.motion.xy+offset; p.motion.xy-=offset;
+            child.motion.xy-=floor(child.motion.xy/world.xy)*world.xy;
+            p.motion.xy-=floor(p.motion.xy/world.xy)*world.xy;
+            child.motion.xy=float2(child.motion.x>=world.x ? 0 : max(0.0,child.motion.x),child.motion.y>=world.y ? 0 : max(0.0,child.motion.y));
+            p.motion.xy=float2(p.motion.x>=world.x ? 0 : max(0.0,p.motion.x),p.motion.y>=world.y ? 0 : max(0.0,p.motion.y));
+            child.life.y=0; p.life.y=0;
+            output[stats[0].parents+ticket]=child;
+            InterlockedAdd(stats[0].lineages[child.tags.x],1);
+        } else InterlockedAdd(stats[0].capacityHits,1);
+    }
+    output[index]=p;
+}

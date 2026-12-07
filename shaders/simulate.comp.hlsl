@@ -1,0 +1,122 @@
+#include "common.hlsl"
+[[vk::binding(0, 0)]] StructuredBuffer<Particle> particles : register(t0, space0);
+[[vk::binding(1, 0)]] StructuredBuffer<uint> heads : register(t1, space0);
+[[vk::binding(2, 0)]] StructuredBuffer<uint> links : register(t2, space0);
+[[vk::binding(3, 0)]] StructuredBuffer<Perception> perception : register(t3, space0);
+[[vk::binding(4, 0)]] StructuredBuffer<ResourceCell> resources : register(t4, space0);
+[[vk::binding(0, 1)]] RWStructuredBuffer<Particle> output : register(u0, space1);
+[[vk::binding(0, 2)]] cbuffer Sim : register(b0, space2) { SIM_UNIFORMS };
+float foodAt(int2 cell) {
+    cell=(cell+int2(64,40))%int2(64,40);
+    return resources[cell.x+cell.y*64].fuel/feeding.z;
+}
+float3 sampleFood(float2 position) {
+    float2 grid=position/world.xy*float2(64,40)-.5;
+    int2 cell=int2(floor(grid));
+    float2 t=frac(grid);
+    float a=foodAt(cell),b=foodAt(cell+int2(1,0)),c=foodAt(cell+int2(0,1)),d=foodAt(cell+int2(1,1));
+    return float3(lerp(lerp(a,b,t.x),lerp(c,d,t.x),t.y),lerp(b-a,d-c,t.y),lerp(c-a,d-b,t.x));
+}
+[numthreads(128, 1, 1)]
+void main(uint3 tid : SV_DispatchThreadID) {
+    uint id = tid.x;
+    if (id >= counts.x) return;
+    Particle p = particles[id];
+    if (p.life.x<=0) { output[id]=p; return; }
+    bool ecology=behavior.w!=0;
+    float4 gp=traits(p.genome);
+    int2 cell = min(int2(p.motion.xy / world.xy * counts.yz), int2(counts.yz) - 1);
+    float2 force = 0;
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            int2 c = (cell + int2(x, y) + int2(counts.yz)) % int2(counts.yz);
+            uint j = heads[c.x + c.y * counts.y];
+            while (j != 0xffffffff) {
+                if (j != id) {
+                    Particle q = particles[j];
+                    float2 d = periodicDelta(q.motion.xy - p.motion.xy, world.xy);
+                    float d2 = dot(d, d);
+                    if (d2 >= 1e-8 && d2 < world.z * world.z) {
+                        float dist = sqrt(d2);
+                        float r = dist / world.z;
+                        const float beta = 0.22;
+                        float active=feeding.y!=0 ? (p.polarity.w+q.polarity.w)*.5 : 1;
+                        float a=(p.state.x+q.state.x)*.5;
+                        float scale=1-behavior.x*(p.tension+q.tension)*.5;
+                        float rest=min(1.0,r/scale);
+                        float f = rest < beta ? dynamics.w * (rest / beta - 1.0)
+                            : interaction[p.tags.x][q.tags.x] * (1.0 - abs(2.0 * rest - 1.0 - beta) / (1.0 - beta));
+                        float4 gq=traits(q.genome);
+                        if (ecology && rest>=beta) {
+                            float difference=dot(abs(gp-gq),float4(.25,.25,.25,.25));
+                            float compatibility=smoothstep(.18,.45,difference);
+                            f*=((.55+.65*(gp.w+gq.w))*(1-compatibility)-.5*compatibility);
+                        }
+                        if (counts.w!=0) {
+                            float w=(1-r)*(1-r);
+                            float target=mechanics.x/(scale*scale);
+                            float pressure=max(0.0,perception[id].chemical.x/target-1)
+                                +max(0.0,perception[j].chemical.x/target-1);
+                            float m=(p.state.z+q.state.z)*.5;
+                            f*=.65+.45*a+.25*m;
+                            f-=mechanics.y*pressure*w;
+                            float cp=dot(d/dist,p.polarity.xy), cq=dot(d/dist,q.polarity.xy);
+                            float anisotropy=ecology ? .05+.475*(gp.x+gq.x) : mechanics.z;
+                            f-=active*anisotropy*w*(cp*cp+cq*cq-1);
+                        }
+                        force += d / dist * f*(ecology ? q.life.x : 1);
+                    }
+                }
+                j = links[j];
+            }
+        }
+    }
+    float work=1;
+    if (feeding.y!=0) {
+        float uptake=energyDemand(p,energetics.x,world.w,ecology)/65536.0*resources[resourceIndex(p.motion.xy)].allocation;
+        float available=min(1.0,p.polarity.z+uptake);
+        float maintenance=energetics.y*world.w*(ecology ? p.life.x*(.6+1.3*gp.z) : 1);
+        float paidMaintenance=min(available,maintenance); available-=paidMaintenance;
+        float chemical=regulation.w!=0 ? dot(p.state.xy,p.state.xy) : 0;
+        float motility=regulation.z*(ecology ? .1+2*gp.y : 1);
+        float cost=world.w*(energetics.z*(.5+chemical)+energetics.w*(dot(p.motion.zw,p.motion.zw)/(dynamics.z*dynamics.z)+motility+behavior.x*p.state.x*p.state.x));
+        float paidWork=min(available,cost); available-=paidWork;
+        work=saturate(paidFraction(paidMaintenance,maintenance)*paidFraction(paidWork,cost));
+        p.polarity.z=saturate(available); p.polarity.w=work;
+    }
+    if (counts.w!=0) {
+        Perception s=perception[id];
+        float3 food=feeding.y!=0 ? sampleFood(p.motion.xy) : float3(.5,0,0);
+        float exposure=saturate(length(s.geometry.xy)/max(s.chemical.w-(ecology ? p.life.x : 1),1.0));
+        if (regulation.w!=0) {
+            float a=p.state.x;
+            float reaction=behavior.z!=0
+                ? 10*a*(1-a)*(a-.5)-3*(p.state.y-.5)+.04+.08*exposure+.08*(food.x-.5)
+                : 6*a*(1-a)*(a-.2)-.8*p.state.y+.08+.08*exposure;
+            p.state.x=saturate(a+world.w*(regulation.x*(s.chemical.y-a)+work*regulation.y*reaction));
+            p.state.y=saturate(p.state.y+world.w*((behavior.z!=0 ? .5 : 3)*regulation.x*(s.chemical.z-p.state.y)+work*(behavior.z!=0 ? .2 : .25)*regulation.y*(p.state.x-p.state.y)));
+        }
+        p.state.z=saturate(p.state.z+world.w*work*regulation.y*(smoothstep(.12,.38,exposure)-p.state.z));
+        float tensionTarget=behavior.x>0 ? work*p.state.x : 0;
+        p.tension=saturate(p.tension+world.w*2*(tensionTarget-p.tension));
+        p.state.w=s.chemical.x;
+        float anisotropy=ecology ? .05+.95*gp.x : mechanics.z;
+        float edge=max(0.0,1-anisotropy)*p.state.z*(behavior.z!=0 ? .15 : 1);
+        float2 polarity=p.polarity.xy+world.w*work*mechanics.w*(s.geometry.zw-p.polarity.xy+edge*s.geometry.xy/max(length(s.geometry.xy),1e-5)+behavior.y*food.yz);
+        if (length(polarity)>1e-5) p.polarity.xy=normalize(polarity);
+        force+=work*regulation.z*(ecology ? .1+2*gp.y : 1)*p.state.x*p.polarity.xy;
+    }
+    if (ecology) {
+        float growth=min(max(0.0,2-p.life.x),min(lifecycle.x*world.w*work,max(0.0,p.polarity.z-.3)));
+        p.life.x+=growth; p.polarity.z=max(0.0,p.polarity.z-growth);
+        p.life.y=p.polarity.z<.015 && work<.2 ? p.life.y+world.w : max(0.0,p.life.y-2*world.w);
+    }
+    float2 velocity = (p.motion.zw + force * dynamics.x * world.w) * dynamics.y;
+    float speed = length(velocity);
+    if (speed > dynamics.z) velocity *= dynamics.z / speed;
+    float2 position = p.motion.xy + velocity * world.w;
+    position -= floor(position / world.xy) * world.xy;
+    position=float2(position.x>=world.x ? 0 : max(0.0,position.x),position.y>=world.y ? 0 : max(0.0,position.y));
+    p.motion = float4(position, velocity);
+    output[id] = p;
+}

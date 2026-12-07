@@ -7,5 +7,5 @@ void main(uint3 tid : SV_DispatchThreadID) {
     if (tid.x>=counts.x) return;
     Particle p=particles[tid.x];
     if (p.life.x<=0) return;
-    InterlockedAdd(cells[resourceIndex(p.motion.xy)].demand,energyDemand(p,energetics.x,world.w,behavior.w!=0));
+    InterlockedAdd(cells[resourceIndex(p.motion.xy)].demand,energyDemand(p,energetics.x,world.w,behavior.w!=0,development.x!=0));
 }

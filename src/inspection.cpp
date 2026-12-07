@@ -52,9 +52,15 @@ void Inspection::update(std::vector<Particle> particles, std::uint64_t tick, flo
         b.activity+=p.activity; b.speed+=std::hypot(p.vx,p.vy); b.density+=p.density;
         b.activator+=p.activator; b.inhibitor+=p.inhibitor;
         b.biomass+=p.biomass;
+        b.feeding+=p.feeding; b.movement+=p.movement;
+        b.feedingVariance+=p.feeding*p.feeding; b.movementVariance+=p.movement*p.movement;
+        b.meanAbsFlux+=std::abs(p.energyFlux);
     }
     for (auto& b : bodies) if (b.patches) {
         b.activity/=b.patches; b.speed/=b.patches; b.density/=b.patches; b.activator/=b.patches; b.inhibitor/=b.patches;
+        b.feeding/=b.patches; b.movement/=b.patches; b.meanAbsFlux/=b.patches;
+        b.feedingVariance=std::max(0.0f,b.feedingVariance/b.patches-b.feeding*b.feeding);
+        b.movementVariance=std::max(0.0f,b.movementVariance/b.patches-b.movement*b.movement);
     }
     particles_=std::move(particles); roots_=std::move(parent); bodies_=std::move(bodies); tick_=tick;
     heads_=std::move(heads); next_=std::move(next); nx_=nx; ny_=ny;

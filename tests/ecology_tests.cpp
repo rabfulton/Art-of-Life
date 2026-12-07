@@ -39,6 +39,8 @@ int main() {
         require(state[0].biomass==state[1].biomass && std::abs(state[0].biomass+state[1].biomass-1.9f)<1e-6,"division created or lost biomass");
         require(std::abs(state[0].energy+state[1].energy-(.8f-.04f))<1e-6,"division did not pay its cost");
         require(state[1].parentId==42 && state[1].generation==1 && state[1].id==43 && state[1].genome==parent.genome,"inheritance or ancestry is incorrect");
+        require(state[1].regulatoryGenome==parent.regulatoryGenome && state[1].feeding==parent.feeding &&
+            state[1].movement==parent.movement,"division lost the inherited regulator or developed effort state");
         validateParticles(state);
         const float dx0=displacement(state[0].x-parent.x,WorldWidth),dx1=displacement(state[1].x-parent.x,WorldWidth);
         require(std::abs(dx0+dx1)<.001f,"division moved the pair centre across the seam");
@@ -48,9 +50,11 @@ int main() {
 
         state={parent}; stats={}; stats.nextId=43; params.mutationRate=1;
         ecologyStep(state,params,field,stats,2);
-        require(state[0].genome==parent.genome && state[1].genome!=parent.genome && stats.mutations==1,"mutation did not produce inherited variation");
+        require(state[0].genome==parent.genome && state[0].regulatoryGenome==parent.regulatoryGenome &&
+            (state[1].genome!=parent.genome || state[1].regulatoryGenome!=parent.regulatoryGenome) && stats.mutations==1,"mutation did not produce inherited variation");
         unsigned changed=0;
         for (unsigned b=0;b<4;++b) changed+=((state[1].genome>>(b*8))&255)!=((parent.genome>>(b*8))&255);
+        for (unsigned b=0;b<4;++b) changed+=((state[1].regulatoryGenome>>(b*8))&255)!=((parent.regulatoryGenome>>(b*8))&255);
         require(changed==1,"mutation changed more than one local trait");
 
         params.recycleYield=1; params.mutationRate=0;

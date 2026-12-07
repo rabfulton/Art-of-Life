@@ -1,6 +1,9 @@
 # Ecosystem: growth, heredity and interacting material bodies
 
 Version 0.4 adds an **Ecosystem** environment, selected by default or with key 6.
+Version 0.5 extends it with heritable effort regulation and conservative local
+energy sharing; see [DIFFERENTIATION.md](DIFFERENTIATION.md). The lifecycle below
+still applies; historical ecological measurements predate this extension.
 The earlier five environments remain available for comparison. Ecosystem adds
 food-funded biomass growth, local patch reproduction, starvation, recycling,
 inherited traits, mutation, and differential survival/reproduction in a shared
@@ -17,7 +20,8 @@ world. Bodies assemble and change through local material interactions.
 Allow at least 30–180 simulated seconds. `]` speeds up time, scroll zooms, hover
 inspects a patch/body, and I opens the environment guide. Q selects **Nutrients**:
 green shows available food, amber shows decomposing remains, and coloured material
-shows the living population. V cycles all six display modes. G stops/restores
+shows the living population. V cycles all seven display modes; L selects Roles.
+G stops/restores
 external food input; food already present and recycled material remain available.
 If every patch dies, feeding alone does not reseed the world. R starts again.
 
@@ -55,9 +59,12 @@ There are no scripted chase targets, body centres, silhouette templates, global
 fitness scores, or automatic respawns.
 
 The mixed founders deliberately provide initial variety. `--uniform-founders`
-instead gives all initial patches the same genome, retaining four ancestry colours
-only as labels. It separates new inherited variation from initial diversity.
-This is a bounded four-trait evolutionary substrate, not demonstrated open-ended
+instead gives all initial patches the same DNA, retaining four ancestry labels.
+In version 0.5 those labels still gate cooperative energy sharing at physical
+contacts. The control separates new inherited variation from initial genetic
+diversity; it does not remove that cooperation rule.
+The four mechanical genes now accompany four regulatory genes. This is a bounded
+evolutionary substrate, not demonstrated open-ended
 evolution or autonomous invention of complex organs.
 
 ## Resource-funded growth and reproduction
@@ -87,7 +94,8 @@ ancestry depth; the new daughter records parent ID and generation + 1. Colony
 growth, separation and fragmentation follow mechanics. It is not an explicit
 whole-organism replication programme.
 
-A daughter normally inherits the exact genome. With probability 0.12, one gene
+A daughter normally inherits both exact genomes and the developed effort state.
+With probability 0.12, one of the eight gene bytes
 changes by +12 or -12 byte units, clamped to 0–255. Mutation never changes the
 parent or founder label. Birth randomness uses integer hashing of birth identity,
 genome and simulation tick; atomic scheduling means runs are statistically
@@ -133,7 +141,9 @@ charging or losing material. Dead slots do not participate in sensing, forces,
 food requests or rendering. All tick work remains on the GPU; dispatch currently
 covers the allocated slots, with immediate exits for inactive ones.
 
-Particles now occupy 80 bytes, including biomass, starvation, parent and generation.
+Particles now occupy 96 bytes, including biomass, starvation, parent, generation,
+effort allocation, net energy exchange and the regulatory genome. Perception is
+48 bytes, including local contact conductance.
 Food cells occupy 32 bytes, including detritus, pending recycling and input totals.
 CPU layout assertions, SPIR-V validation and descriptor/stride tests cover these
 layouts. Population counters have their own small asynchronous readback, separate

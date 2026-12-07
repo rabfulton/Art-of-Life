@@ -10,7 +10,7 @@ void main(uint3 tid : SV_DispatchThreadID) {
     if (id>=counts.x) return;
     Particle p=particles[id];
     if (p.life.x<=0) { output[id]=(Perception)0; return; }
-    Perception s;
+    Perception s=(Perception)0;
     float mass=behavior.w!=0 ? p.life.x : 1;
     s.chemical=float4(1,p.state.x,p.state.y,1)*mass;
     s.geometry=float4(0,0,p.polarity.xy*mass);
@@ -29,6 +29,7 @@ void main(uint3 tid : SV_DispatchThreadID) {
                     float w=(1-r)*(1-r)*m, near=max(0.0,1-r/.45);
                     float wn=near*near*m;
                     s.chemical+=float4(w,wn*q.state.x,w*q.state.y,w);
+                    if (development.y>0) s.transport.x+=transportWeight(p,q,world.z,development.x!=0);
                     nearWeight+=wn;
                     if (dist>1e-4) s.geometry.xy-=delta/dist*w;
                     s.geometry.zw+=w*q.polarity.xy;

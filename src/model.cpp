@@ -75,6 +75,7 @@ Parameters parametersFor(Preset preset) {
             p.signalCost=.018f; p.motionCost=.018f;
             p.growthRate=.075f; p.targetDensity=12; p.pressure=2.8f;
             p.maxSpeed=35; p.friction=4.5f;
+            p.differentiation=true; p.sharingRate=12;
         }
         break;
     }
@@ -150,6 +151,9 @@ void validateParameters(const Parameters& p) {
     if (!bounded(p.growthRate,0,.5f) || !bounded(p.deathDelay,1,120) || !bounded(p.mutationRate,0,1) ||
         !bounded(p.recycleYield,0,1) || !bounded(p.decayRate,0,.1f) || !bounded(p.mineralization,0,10) || (p.ecology && !p.energyEnabled))
         throw std::invalid_argument("invalid ecological parameters");
+    if (!bounded(p.sharingRate,0,30) || !bounded(p.roleResponse,0,12) ||
+        ((p.differentiation || p.sharingRate>0) && (!p.ecology || !p.morphogenesis)))
+        throw std::invalid_argument("differentiation and sharing require ecological tissue and bounded rates");
 }
 
 void validateParticles(const std::vector<Particle>& particles,bool allowEmpty) {
@@ -171,6 +175,9 @@ void validateParticles(const std::vector<Particle>& particles,bool allowEmpty) {
             throw std::invalid_argument("invalid density or polarity");
         if (!std::isfinite(p.biomass) || p.biomass<=0 || p.biomass>2.001f || !std::isfinite(p.starvation) || p.starvation<0 || p.starvation>100000)
             throw std::invalid_argument("invalid biomass or starvation state");
+        if (!std::isfinite(p.feeding) || !std::isfinite(p.movement) || p.feeding<0 || p.movement<0 ||
+            p.feeding+p.movement>1.000001f || !std::isfinite(p.energyFlux) || std::abs(p.energyFlux)>120.001f)
+            throw std::invalid_argument("invalid functional allocation or energy flux");
     }
 }
 
@@ -189,6 +196,7 @@ void sense(const Particle& p, const Particle& q, const Parameters& params, Perce
     const float wn=near*near*mass;
     s.density+=w; s.activator+=wn*q.activator; s.inhibitor+=w*q.inhibitor;
     s.weight+=w; nearWeight+=wn;
+    if (params.sharingRate>0) s.conductance+=transportWeight(p,q,params);
     if (d>1e-4f) { s.outwardX-=dx/d*w; s.outwardY-=dy/d*w; }
     s.polarityX+=w*q.polarityX; s.polarityY+=w*q.polarityY;
 }
@@ -242,6 +250,7 @@ void accumulate(const Particle& p, const Particle& q, const Parameters& params, 
             std::abs(gp.metabolism-gq.metabolism)+std::abs(gp.adhesion-gq.adhesion))*.25f;
         const float compatibility=smooth(.18f,.45f,difference);
         force*=((.55f+.65f*(gp.adhesion+gq.adhesion))*(1-compatibility)-.5f*compatibility);
+        if (params.differentiation && force>0) force*=.65f+.525f*(supportEffort(p)+supportEffort(q));
     }
     if (params.morphogenesis) {
         const float w=(1-r)*(1-r);
@@ -274,10 +283,6 @@ Particle integrate(Particle p, const Parameters& params, float ax, float ay) {
 
 template<class Neighbours>
 std::vector<Particle> step(const std::vector<Particle>& particles, const Parameters& params, ResourceField* resources, Neighbours neighbours) {
-    if (params.energyEnabled) {
-        if (!resources) throw std::invalid_argument("energy simulation requires persistent resource state");
-        allocateResources(particles,params,*resources);
-    }
     std::vector<Perception> perception(particles.size());
     if (params.morphogenesis) for (std::size_t i=0;i<particles.size();++i) {
         const auto& p=particles[i]; auto& s=perception[i];
@@ -288,19 +293,38 @@ std::vector<Particle> step(const std::vector<Particle>& particles, const Paramet
         s.activator/=nearWeight; s.inhibitor/=s.weight;
         s.polarityX/=s.weight; s.polarityY/=s.weight;
     }
-    auto result=particles;
+    auto transported=particles;
+    for (std::size_t i=0;i<particles.size();++i) {
+        auto& p=transported[i]; p.energyFlux=0;
+        if (params.sharingRate>0) neighbours(i,[&](std::size_t j) {
+            if (i==j) return;
+            const float weight=transportWeight(particles[i],particles[j],params);
+            const float degree=std::max({1.0f,perception[i].conductance,perception[j].conductance});
+            p.energyFlux+=params.sharingRate*weight/degree*(particles[j].energy-particles[i].energy);
+        });
+        p.energy+=TickDt*p.energyFlux;
+    }
+    if (params.energyEnabled) {
+        if (!resources) throw std::invalid_argument("energy simulation requires persistent resource state");
+        allocateResources(transported,params,*resources);
+    }
+    auto result=transported;
     for (std::size_t i=0;i<particles.size();++i) {
         float ax=0,ay=0;
         neighbours(i,[&](std::size_t j) { if (i!=j) accumulate(particles[i],particles[j],params,ax,ay,perception[i],perception[j]); });
-        Particle p=particles[i];
+        Particle p=transported[i];
         if (params.energyEnabled) metabolize(p,params,(*resources)[resourceIndex(p.x,p.y)]);
         if (params.morphogenesis) {
             const auto food=resources && params.energyEnabled ? sampleFood(*resources,p.x,p.y) : FoodSample{.5f,0,0};
             p=develop(p,perception[i],params,food);
-            const float work=params.energyEnabled ? p.activity : 1;
+            // The old allocation paid this tick's work; the new allocation takes
+            // effect on the next tick, keeping propulsion and its bill aligned.
+            const float work=(params.energyEnabled ? p.activity : 1)*
+                (params.differentiation ? .15f+2.55f*p.movement : 1);
             const float motility=params.motility*(params.ecology ? .1f+2*traits(p.genome).motility : 1);
             ax+=work*motility*p.activator*p.polarityX;
             ay+=work*motility*p.activator*p.polarityY;
+            differentiate(p,params,food);
         }
         grow(p,params);
         result[i]=integrate(p,params,ax,ay);

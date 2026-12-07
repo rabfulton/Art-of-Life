@@ -37,5 +37,6 @@ Out main(uint vertex : SV_VertexID, uint instance : SV_InstanceID) {
     }
     if (settings.y>2.5 && settings.y<3.5) o.material=float4(p.state.xyz,1);
     if (settings.y>3.5 && settings.y<4.5) o.material=float4(p.polarity.zw,0,1);
+    if (settings.y>5.5) o.material=float4(p.allocation,supportEffort(p),1);
     return o;
 }

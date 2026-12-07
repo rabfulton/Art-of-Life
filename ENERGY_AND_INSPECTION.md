@@ -2,7 +2,9 @@
 
 This describes the original energy/inspection milestone. The current default
 Ecosystem adds growth, inheritance, mortality and recycling; see
-[ECOSYSTEM.md](ECOSYSTEM.md). Particle/resource strides are now 80/32 bytes;
+[ECOSYSTEM.md](ECOSYSTEM.md). Version 0.5 adds heritable differentiation and local
+sharing; see [DIFFERENTIATION.md](DIFFERENTIATION.md).
+Particle/resource strides are now 96/32 bytes;
 the 64/16-byte layout below is historical. Protocells/Filaments retain fixed
 material populations, while Ecosystem uses resource-funded population changes.
 

@@ -56,7 +56,11 @@ float4 main(float4 position : SV_Position,float2 uv : TEXCOORD0) : SV_Target0 {
     bool dark=image.w>.5;
     float3 bg=dark ? float3(0,0,0) : float3(.022,.037,.052);
     float3 color;
-    if (image.z>4.5) {
+    if (image.z>5.5) {
+        float3 roles=d.xyz/max(d.w,.0001);
+        float3 pigment=roles.x*float3(.16,.94,.72)+roles.y*float3(1,.62,.20)+roles.z*float3(.59,.41,.98);
+        color=volume(pigment,d.w,bg,false);
+    } else if (image.z>4.5) {
         float2 worldPos=camera.xy+(uv-.5)*camera.zw;
         float2 nutrients=nutrientField(worldPos);
         float food=saturate(nutrients.x),debris=1-exp(-nutrients.y*.3);

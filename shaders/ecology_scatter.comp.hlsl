@@ -18,10 +18,13 @@ void main(uint3 tid : SV_DispatchThreadID) {
             uint h=hash(id^p.genome^(stats[0].tick*0x9e3779b9));
             if ((h&65535)/65536.0<lifecycle.z) {
                 uint shift=((h>>16)&3)*8;
-                int old=(child.genome>>shift)&255;
+                bool regulatory=(h&(1u<<18))!=0;
+                uint genome=regulatory ? child.regulatoryGenome : child.genome;
+                int old=(genome>>shift)&255;
                 uint next=uint(clamp(old+((h&0x80000000)!=0 ? 12 : -12),0,255));
-                child.genome=(child.genome&~(255u<<shift))|(next<<shift);
-                if (child.genome!=p.genome) InterlockedAdd(stats[0].mutations,1);
+                genome=(genome&~(255u<<shift))|(next<<shift);
+                if (regulatory) child.regulatoryGenome=genome; else child.genome=genome;
+                if (child.genome!=p.genome || child.regulatoryGenome!=p.regulatoryGenome) InterlockedAdd(stats[0].mutations,1);
             }
             p.life.x*=.5; child.life.x=p.life.x;
             p.polarity.z=(p.polarity.z-.04)*.5; child.polarity.z=p.polarity.z;

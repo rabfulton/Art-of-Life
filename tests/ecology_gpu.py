@@ -28,6 +28,9 @@ def run(name, seed=42, ticks=24000, extra=()):
     ids = [int(p["id"]) for p in particles]
     assert len(ids) == len(set(ids)) == int(rows[-1]["population"])
     assert all(0 < float(p["biomass"]) <= 2.001 and 0 <= float(p["energy"]) <= 1 for p in particles)
+    assert all(0 <= float(p["feeding_effort"]) <= 1 and 0 <= float(p["movement_effort"]) <= 1 and
+               abs(float(p["feeding_effort"])+float(p["movement_effort"])+float(p["support_effort"])-1)<2e-6
+               for p in particles), "functional investment exceeded the shared effort budget"
     for p in particles:
         if int(p["generation"]):
             assert int(p["parent_id"]) < int(p["id"]), "ancestry lost parent-before-child ordering"
@@ -52,6 +55,13 @@ for seed in (17, 42, 91):
     assert final["mutations"] > 0 and final["genotypes"] >= 8 and final["max_generation"] >= 2
     assert sum(final[f"lineage_{i}"] > 0 for i in range(1, 5)) >= 3, "founder diversity collapsed"
     assert max(r["cross_family_contacts"] for r in rows) > 0, "families never interacted locally"
+    assert sum(r["within_body_variation"] for r in late)/len(late) > .025, "local roles failed to vary within connected bodies"
+    assert sum(r["edge_feeding"]-r["core_feeding"] for r in late)/len(late) > .08, "feeding failed to specialize towards exposed tissue"
+    assert max(r["mean_abs_flux"] for r in late) > .0001, "connected tissue did not exchange reserves"
+    assert final["regulatory_genotypes"] > 1, "regulatory inheritance produced no living variation"
+    print(f"  within-body variation {final['within_body_variation']:.3f}, "
+          f"edge/core feeding {final['edge_feeding']:.3f}/{final['core_feeding']:.3f}, "
+          f"regulatory genotypes {final['regulatory_genotypes']:.0f}", flush=True)
     baseline[seed] = rows
 
 frozen = run("no-mutations", ticks=12000, extra=("--no-mutations",))
@@ -66,4 +76,9 @@ assert all(r["injected"] == 0 for r in closed)
 assert all(resource(b) <= resource(a)+.01 for a, b in zip(closed, closed[1:])), "closed ecosystem created nutrient equivalents"
 assert closed[-1]["births"] < baseline[42][100]["births"], "food input did not affect reproduction"
 assert max(r["detritus"] for r in closed) > 0, "mortality did not recycle material"
-print("PASS: multi-seed coexistence and interaction, continued births/deaths, ancestry, mutation and growth ablations, closed nutrient budget")
+no_roles = run("no-differentiation", ticks=12000, extra=("--no-differentiation",))
+assert all(abs(r["feeding_effort"]-1/3)<1e-6 and abs(r["movement_effort"]-1/3)<1e-6 and
+           r["within_body_variation"] < .002 for r in no_roles), "neutral-effort control developed specialization"
+no_sharing = run("no-sharing", ticks=12000, extra=("--no-sharing",))
+assert all(r["mean_abs_flux"] == 0 for r in no_sharing), "sharing-disabled control exchanged reserves"
+print("PASS: multi-seed coexistence, functional differentiation and local exchange, continued births/deaths, ancestry, mutation/growth/development ablations, closed nutrient budget")

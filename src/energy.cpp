@@ -44,7 +44,8 @@ FoodSample sampleFood(const ResourceField& field, float x, float y) {
 }
 std::uint32_t energyDemand(const Particle& p, const Parameters& params) {
     const float surface=params.ecology ? std::sqrt(p.biomass)*(.7f+.9f*traits(p.genome).metabolism) : 1;
-    const float wanted=std::min(1-p.energy,params.uptakeRate*surface*TickDt*(.6f+.4f*p.membrane));
+    const float feeding=params.differentiation ? (.2f+2.6f*p.feeding)*(.25f+.75f*p.membrane) : .6f+.4f*p.membrane;
+    const float wanted=std::min(1-p.energy,params.uptakeRate*surface*TickDt*feeding);
     return static_cast<std::uint32_t>(std::max(0.0f,std::floor(wanted*DemandScale)));
 }
 void allocateResources(const std::vector<Particle>& particles, const Parameters& params, ResourceField& field) {
@@ -76,8 +77,10 @@ EnergyBudget metabolize(Particle& p, const Parameters& params, const ResourceCel
     const float maintenance=params.maintenance*TickDt*(params.ecology ? p.biomass*(.6f+1.3f*g.metabolism) : 1);
     budget.maintenance=std::min(available,maintenance); available-=budget.maintenance;
     const float chemical=params.signals ? (p.activator*p.activator+p.inhibitor*p.inhibitor) : 0;
-    const float motility=params.motility*(params.ecology ? .1f+2*g.motility : 1);
-    const float work=TickDt*(params.signalCost*(.5f+chemical)+params.motionCost*((p.vx*p.vx+p.vy*p.vy)/(params.maxSpeed*params.maxSpeed)+motility+params.contraction*p.activator*p.activator));
+    const float effort=params.differentiation ? .15f+2.55f*p.movement : 1;
+    const float motility=params.motility*(params.ecology ? .1f+2*g.motility : 1)*effort;
+    const float specialization=params.differentiation ? params.maintenance*.4f*p.biomass*(p.feeding+.5f*supportEffort(p)) : 0;
+    const float work=TickDt*(params.signalCost*(.5f+chemical)+params.motionCost*((p.vx*p.vx+p.vy*p.vy)/(params.maxSpeed*params.maxSpeed)+motility+params.contraction*p.activator*p.activator)+specialization);
     budget.work=std::min(available,work); available-=budget.work;
     p.activity=std::clamp(paidFraction(budget.maintenance,maintenance)*paidFraction(budget.work,work),0.0f,1.0f);
     p.energy=std::clamp(available,0.0f,1.0f);

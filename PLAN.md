@@ -22,7 +22,9 @@ stress with finite memory, nutrient-directed polarity, and motility. Multi-seed
 long-run and food-interruption experiments validate sustained dynamics rather
 than only initial assembly. See [ACTIVE_TISSUE.md](ACTIVE_TISSUE.md). Those
 foundations now support differential survival and reproduction in a shared
-resource world. Next research milestones include richer regulatory genomes,
+resource world. Heritable regulation of feeding, movement and structural effort,
+plus conservative local reserve sharing, are implemented in the next substrate;
+see [DIFFERENTIATION.md](DIFFERENTIATION.md). Next research milestones include
 body-level reproduction/ancestry, held-out adaptive-advantage experiments,
 predation/other resource strategies, checkpoints and specimen discovery tools.
 

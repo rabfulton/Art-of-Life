@@ -76,7 +76,7 @@ field guide at 960 by 680. The six-view comparison below uses one paused Ecosyst
 at 60 simulated seconds, 8,802 living patches, and 2x zoom; the simulation did not
 advance between views.
 
-![Six views of the same developed ecosystem](build/refined-views-gallery.png)
+![Six views of the same developed ecosystem](docs/images/rendering-baseline.png)
 
 All 37 regression checks passed across the full run and a targeted rerun. One
 long-run filament check initially rejected a bent shape because its global
@@ -87,6 +87,8 @@ rerun passed all three seeds. Simulation equations were unchanged.
 
 ### Developed-world desktop profile
 
+These historical measurements predate the differentiation milestone; current
+measurements are in [DIFFERENTIATION.md](DIFFERENTIATION.md).
 RelWithDebInfo, Vulkan, NVIDIA RTX 3060 Ti (driver 615.71.09), 1440 by 900,
 hover enabled with the pointer in the canvas, 600 measured frames after
 `--warmup 36000` (five simulated minutes):
@@ -102,5 +104,4 @@ thread averaged 0.035–0.036 ms; asynchronous classification also uses a worker
 CPU time in the GPU frame call averaged 7.18–7.25 ms, including presentation wait
 of 3.88–3.98 ms. These are wall-clock CPU measurements, not GPU timestamp results.
 The averages reach the desktop's roughly 120 Hz presentation rate, but the 31 ms
-tail shows frame pacing still has room to improve. Raw output is in
-`build/profile-refined-developed-{microscope,nutrients}.log`.
+tail shows frame pacing still has room to improve.

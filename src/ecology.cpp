@@ -129,10 +129,11 @@ void ecologyStep(std::vector<Particle>& state,const Parameters& params,ResourceF
         const auto h=hash(child.id^p.genome^(stats.tick*0x9e3779b9u));
         if ((h&65535)/65536.0f<params.mutationRate) {
             const unsigned shift=((h>>16)&3)*8;
-            const int old=(child.genome>>shift)&255,delta=(h&0x80000000u) ? 12 : -12;
+            auto& genome=(h&(1u<<18)) ? child.regulatoryGenome : child.genome;
+            const int old=(genome>>shift)&255,delta=(h&0x80000000u) ? 12 : -12;
             const auto next=static_cast<unsigned>(std::clamp(old+delta,0,255));
-            child.genome=(child.genome&~(255u<<shift))|(next<<shift);
-            stats.mutations+=child.genome!=p.genome;
+            genome=(genome&~(255u<<shift))|(next<<shift);
+            stats.mutations+=child.genome!=p.genome || child.regulatoryGenome!=p.regulatoryGenome;
         }
         p.biomass*=.5f; child.biomass=p.biomass;
         p.energy=(p.energy-.04f)*.5f; child.energy=p.energy;

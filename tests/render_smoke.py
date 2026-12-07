@@ -10,7 +10,7 @@ import sys
 
 exe, output_dir = Path(sys.argv[1]), Path(sys.argv[2])
 signatures = []
-for mode in ("microscope", "particles", "density", "regulation", "energy"):
+for mode in ("microscope", "particles", "density", "regulation", "energy", "roles"):
     path = output_dir / f"smoke-{mode}.bmp"
     result = subprocess.run([str(exe), "--headless", "--particles", "1024", "--ticks", "8",
                              "--preset", "membranes",
@@ -38,4 +38,4 @@ for mode in ("microscope", "particles", "density", "regulation", "energy"):
     assert bright < len(pixels) * 0.8, f"{mode}: simulation image appears saturated"
     signatures.append(hash(bytes(channel for p in pixels for channel in p)))
     print(f"PASS: {mode}, {bright} visible canvas pixels")
-assert len(set(signatures)) == 5, "view modes produced identical simulation images"
+assert len(set(signatures)) == 6, "view modes produced identical simulation images"

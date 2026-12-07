@@ -24,6 +24,9 @@ void main(uint3 tid : SV_DispatchThreadID) {
     Particle p = particles[id];
     if (p.life.x<=0) { output[id]=p; return; }
     bool ecology=behavior.w!=0;
+    bool differentiated=development.x!=0;
+    if (development.y<=0) p.energyFlux=0;
+    float movementEffort=differentiated ? .15+2.55*p.allocation.y : 1;
     float4 gp=traits(p.genome);
     int2 cell = min(int2(p.motion.xy / world.xy * counts.yz), int2(counts.yz) - 1);
     float2 force = 0;
@@ -51,6 +54,7 @@ void main(uint3 tid : SV_DispatchThreadID) {
                             float difference=dot(abs(gp-gq),float4(.25,.25,.25,.25));
                             float compatibility=smoothstep(.18,.45,difference);
                             f*=((.55+.65*(gp.w+gq.w))*(1-compatibility)-.5*compatibility);
+                            if (differentiated && f>0) f*=.65+.525*(supportEffort(p)+supportEffort(q));
                         }
                         if (counts.w!=0) {
                             float w=(1-r)*(1-r);
@@ -73,13 +77,14 @@ void main(uint3 tid : SV_DispatchThreadID) {
     }
     float work=1;
     if (feeding.y!=0) {
-        float uptake=energyDemand(p,energetics.x,world.w,ecology)/65536.0*resources[resourceIndex(p.motion.xy)].allocation;
+        float uptake=energyDemand(p,energetics.x,world.w,ecology,differentiated)/65536.0*resources[resourceIndex(p.motion.xy)].allocation;
         float available=min(1.0,p.polarity.z+uptake);
         float maintenance=energetics.y*world.w*(ecology ? p.life.x*(.6+1.3*gp.z) : 1);
         float paidMaintenance=min(available,maintenance); available-=paidMaintenance;
         float chemical=regulation.w!=0 ? dot(p.state.xy,p.state.xy) : 0;
-        float motility=regulation.z*(ecology ? .1+2*gp.y : 1);
-        float cost=world.w*(energetics.z*(.5+chemical)+energetics.w*(dot(p.motion.zw,p.motion.zw)/(dynamics.z*dynamics.z)+motility+behavior.x*p.state.x*p.state.x));
+        float motility=regulation.z*(ecology ? .1+2*gp.y : 1)*movementEffort;
+        float specialization=differentiated ? energetics.y*.4*p.life.x*(p.allocation.x+.5*supportEffort(p)) : 0;
+        float cost=world.w*(energetics.z*(.5+chemical)+energetics.w*(dot(p.motion.zw,p.motion.zw)/(dynamics.z*dynamics.z)+motility+behavior.x*p.state.x*p.state.x)+specialization);
         float paidWork=min(available,cost); available-=paidWork;
         work=saturate(paidFraction(paidMaintenance,maintenance)*paidFraction(paidWork,cost));
         p.polarity.z=saturate(available); p.polarity.w=work;
@@ -104,7 +109,14 @@ void main(uint3 tid : SV_DispatchThreadID) {
         float edge=max(0.0,1-anisotropy)*p.state.z*(behavior.z!=0 ? .15 : 1);
         float2 polarity=p.polarity.xy+world.w*work*mechanics.w*(s.geometry.zw-p.polarity.xy+edge*s.geometry.xy/max(length(s.geometry.xy),1e-5)+behavior.y*food.yz);
         if (length(polarity)>1e-5) p.polarity.xy=normalize(polarity);
-        force+=work*regulation.z*(ecology ? .1+2*gp.y : 1)*p.state.x*p.polarity.xy;
+        force+=work*regulation.z*(ecology ? .1+2*gp.y : 1)*movementEffort*p.state.x*p.polarity.xy;
+        if (differentiated) {
+            float4 rg=traits(p.regulatoryGenome);
+            float feed=max(.08,.65+1.2*(rg.x-.5)+2.4*rg.z*(p.state.z-.5)+.45*(1-p.polarity.z)+.2*food.x);
+            float move=max(.08,.55+1.2*(rg.y-.5)+2.4*rg.w*(p.state.x-p.state.y)+.35*p.polarity.z);
+            float support=.35+.75*(1-p.state.z)+.3*p.state.y;
+            p.allocation+=min(1.0,world.w*development.z*work)*(float2(feed,move)/(feed+move+support)-p.allocation);
+        }
     }
     if (ecology) {
         float growth=min(max(0.0,2-p.life.x),min(lifecycle.x*world.w*work,max(0.0,p.polarity.z-.3)));

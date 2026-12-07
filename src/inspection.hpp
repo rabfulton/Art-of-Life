@@ -9,6 +9,7 @@ struct BodyStats {
     unsigned patches{}, boundary{};
     float totalEnergy{}, minEnergy=1, maxEnergy{}, activity{}, speed{}, density{}, activator{}, inhibitor{};
     float biomass{};
+    float feeding{}, movement{}, feedingVariance{}, movementVariance{}, meanAbsFlux{};
 };
 struct InspectionResult { Particle particle; BodyStats body; std::uint64_t tick{}; };
 class Inspection {

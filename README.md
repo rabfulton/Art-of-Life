@@ -5,6 +5,10 @@ The default Ecosystem couples local development to resource-funded growth,
 reproduction, starvation and recycling. Patches inherit genes affecting shape,
 movement, metabolism and adhesion, with occasional mutations. Coloured founder
 families share food and interact mechanically as bodies form, move and fragment.
+Ecosystem patches also inherit regulatory genes that divide a limited effort
+budget between feeding, movement and support. Nearby related material exchanges
+reserves, allowing feeding regions to support other tissue. See
+[DIFFERENTIATION.md](DIFFERENTIATION.md) for the model, controls and evidence.
 The earlier five presets remain available as baselines and controlled experiments.
 See [ECOSYSTEM.md](ECOSYSTEM.md) for the lifecycle, heredity, measurements and limits.
 
@@ -60,8 +64,9 @@ seed so comparisons start from the same particle configuration.
 | 1 / 2 / 3 | Original Membranes / Pursuit / Symbiosis presets |
 | 4 / 5 | Active Protocells / Filaments presets |
 | 6 | Growing, reproducing Ecosystem with inherited traits |
-| V | Cycle microscope / particles / density / regulation / energy / nutrients |
+| V | Cycle microscope / particles / density / regulation / energy / nutrients / roles |
 | Q | Show the nutrient and decomposing-remains map |
+| L / Roles tab | Show feeding (teal), movement (amber), support (violet) investment |
 | I / Info tab | Open/close the selected environment's model guide and shortcuts |
 | Hover material | Inspect patch state and connected-body statistics |
 | H / Mouseover Info checkbox | Enable/disable the hover card and inspection work |
@@ -93,6 +98,9 @@ Ecosystem adds biomass growth, patch reproduction, starvation and recycling.
 Hover shows biomass, parent ID, ancestry depth and local genes. Q shows food in
 green and decomposing remains in amber. Watch 30–180 simulated seconds to see
 population change; `--uniform-founders` starts every patch with identical DNA.
+Roles are continuous investments that sum to one, rather than assigned cell
+types. Hover reports patch/body effort and signed local energy exchange per
+simulated second. Use `--no-sharing` or `--no-differentiation` for controls.
 Ecosystem inocula have random positions, sizes, outlines and chemical phases,
 repeatable by seed. The Mouseover Info checkbox below Reset World, or H, disables
 both hover overlays and particle-inspection work; it retains its state across
@@ -213,10 +221,13 @@ Each baseline GPU tick has **three separate compute passes**:
 Morphogenesis adds a perception pass between indexing and simulation. It computes
 local density, signal averages, and geometry into a separate buffer, so mechanics
 can read completed measurements for both particles in each pair. Particle state
-is now 80 bytes, including biomass and ancestry; perception is 32 bytes per particle.
+is now 96 bytes, including biomass, ancestry, effort allocation and a regulatory
+genome; perception is 48 bytes per particle, including local contact conductance.
 Energy-enabled models also reset/replenish a food field, accumulate integer demand,
-and allocate food in three separate compute passes before development. Normal
-rendering reads particle state directly; hover inspection uses occasional
+and allocate food in three separate compute passes before development.
+Ecosystem also inserts a conservative transport pass after perception and before
+food allocation; it reuses the same spatial index because positions do not change.
+Normal rendering reads particle state directly; hover inspection uses occasional
 asynchronous readback. Food cells are 32 bytes each. Ecosystem runs four additional
 GPU lifecycle passes to recycle deaths and compact survivors/newborns into a
 capacity-limited buffer. No per-tick population download is required.
@@ -237,6 +248,7 @@ within tolerance; long-term comparisons should use statistical measurements.
 | `src/model.*` | Parameters, repeatable seeding, validation, CPU reference |
 | `src/energy.cpp` | Food allocation, energy reserves, paid activity |
 | `src/ecology.cpp` | Genome traits, growth, lifecycle reference and contact diagnostics |
+| `src/development.cpp` | Local effort regulation and contact conductance |
 | `src/inspection.*` | Periodic connected components and hover statistics |
 | `src/gpu.*` | SDL GPU resources, passes, rendering and readback |
 | `src/main.cpp` | Commands, fixed-step loop and camera controls |

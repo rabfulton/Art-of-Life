@@ -42,8 +42,9 @@ struct alignas(16) SimUniforms {
     std::array<float,4> behavior;
     std::array<float,4> lifecycle;
     std::array<float,4> recycling;
+    std::array<float,4> development;
 };
-static_assert(sizeof(SimUniforms) == 224);
+static_assert(sizeof(SimUniforms) == 240);
 constexpr unsigned UiCapacity = 4 * 1024 * 1024;
 }
 
@@ -69,6 +70,7 @@ Gpu::Gpu(SDL_Window* window, bool debug)
     clear_ = compute("clear.comp", 0, 1);
     index_ = compute("index.comp", 1, 2);
     perceive_ = compute("perceive.comp", 3, 1);
+    transport_ = compute("transport.comp",4,1);
     supply_ = compute("resources.comp",0,1);
     demand_ = compute("demand.comp",1,1);
     allocate_ = compute("allocate.comp",0,1);
@@ -260,26 +262,10 @@ void Gpu::encodeTicks(SDL_GPUCommandBuffer* cmd, unsigned ticks, const Parameter
         {params.feedRate,params.energyEnabled ? 1.0f : 0.0f,ResourceCapacity,0},
         {params.contraction,params.chemotaxis,params.active ? 1.0f : 0.0f,params.ecology ? 1.0f : 0.0f},
         {params.growthRate,params.deathDelay,params.mutationRate,params.recycleYield},
-        {params.decayRate,params.mineralization,0,0}};
+        {params.decayRate,params.mineralization,0,0},
+        {params.differentiation ? 1.0f : 0.0f,params.sharingRate,params.roleResponse,0}};
     for (unsigned tick = 0; tick < ticks; ++tick) {
         SDL_PushGPUComputeUniformData(cmd, 0, &uniform, sizeof(uniform));
-        if (params.energyEnabled) {
-            SDL_GPUStorageBufferReadWriteBinding energyBinding{resources_.get(),false,0,0,0};
-            auto* energyPass=SDL_BeginGPUComputePass(cmd,nullptr,0,&energyBinding,1);
-            SDL_BindGPUComputePipeline(energyPass,supply_.get());
-            SDL_DispatchGPUCompute(energyPass,(ResourceCount+127)/128,1,1);
-            SDL_EndGPUComputePass(energyPass);
-            energyPass=SDL_BeginGPUComputePass(cmd,nullptr,0,&energyBinding,1);
-            SDL_BindGPUComputePipeline(energyPass,demand_.get());
-            auto* input=particles_[current_].get();
-            SDL_BindGPUComputeStorageBuffers(energyPass,0,&input,1);
-            SDL_DispatchGPUCompute(energyPass,(count_+127)/128,1,1);
-            SDL_EndGPUComputePass(energyPass);
-            energyPass=SDL_BeginGPUComputePass(cmd,nullptr,0,&energyBinding,1);
-            SDL_BindGPUComputePipeline(energyPass,allocate_.get());
-            SDL_DispatchGPUCompute(energyPass,(ResourceCount+127)/128,1,1);
-            SDL_EndGPUComputePass(energyPass);
-        }
         SDL_GPUStorageBufferReadWriteBinding headBinding{heads_.get(),false,0,0,0};
         auto* pass = SDL_BeginGPUComputePass(cmd, nullptr, 0, &headBinding, 1);
         SDL_BindGPUComputePipeline(pass, clear_.get());
@@ -302,6 +288,33 @@ void Gpu::encodeTicks(SDL_GPUCommandBuffer* cmd, unsigned ticks, const Parameter
             SDL_BindGPUComputeStorageBuffers(pass,0,neighbours.data(),3);
             SDL_DispatchGPUCompute(pass,(count_+127)/128,1,1);
             SDL_EndGPUComputePass(pass);
+        }
+        if (params.sharingRate>0) {
+            SDL_GPUStorageBufferReadWriteBinding sharedBinding{particles_[1-current_].get(),false,0,0,0};
+            pass=SDL_BeginGPUComputePass(cmd,nullptr,0,&sharedBinding,1);
+            SDL_BindGPUComputePipeline(pass,transport_.get());
+            std::array<SDL_GPUBuffer*,4> read{state,heads_.get(),links_.get(),perception_.get()};
+            SDL_BindGPUComputeStorageBuffers(pass,0,read.data(),4);
+            SDL_DispatchGPUCompute(pass,(count_+127)/128,1,1); SDL_EndGPUComputePass(pass);
+            current_=1-current_; state=particles_[current_].get();
+        }
+        // Transport preserves positions, so the existing neighbor index and
+        // geometry remain valid. Allocate food using the transported reserves.
+        if (params.energyEnabled) {
+            SDL_GPUStorageBufferReadWriteBinding energyBinding{resources_.get(),false,0,0,0};
+            auto* energyPass=SDL_BeginGPUComputePass(cmd,nullptr,0,&energyBinding,1);
+            SDL_BindGPUComputePipeline(energyPass,supply_.get());
+            SDL_DispatchGPUCompute(energyPass,(ResourceCount+127)/128,1,1);
+            SDL_EndGPUComputePass(energyPass);
+            energyPass=SDL_BeginGPUComputePass(cmd,nullptr,0,&energyBinding,1);
+            SDL_BindGPUComputePipeline(energyPass,demand_.get());
+            SDL_BindGPUComputeStorageBuffers(energyPass,0,&state,1);
+            SDL_DispatchGPUCompute(energyPass,(count_+127)/128,1,1);
+            SDL_EndGPUComputePass(energyPass);
+            energyPass=SDL_BeginGPUComputePass(cmd,nullptr,0,&energyBinding,1);
+            SDL_BindGPUComputePipeline(energyPass,allocate_.get());
+            SDL_DispatchGPUCompute(energyPass,(ResourceCount+127)/128,1,1);
+            SDL_EndGPUComputePass(energyPass);
         }
         SDL_GPUStorageBufferReadWriteBinding outBinding{particles_[1 - current_].get(),false,0,0,0};
         pass = SDL_BeginGPUComputePass(cmd, nullptr, 0, &outBinding, 1);

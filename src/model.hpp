@@ -23,15 +23,19 @@ struct alignas(16) Particle {
     float polarityX = 1, polarityY = 0, energy = .75f, activity = 1;
     float biomass=1, starvation=0;
     std::uint32_t parentId=0xffffffffu, generation=0;
+    float feeding=1.0f/3, movement=1.0f/3, energyFlux=0;
+    std::uint32_t regulatoryGenome=128u|(128u<<8)|(191u<<16)|(191u<<24);
 };
-static_assert(sizeof(Particle) == 80);
+static_assert(sizeof(Particle) == 96);
 static_assert(offsetof(Particle,tension)==24 && offsetof(Particle,activator)==32 && offsetof(Particle,polarityX)==48);
+static_assert(offsetof(Particle,feeding)==80 && offsetof(Particle,regulatoryGenome)==92);
 
 struct alignas(16) Perception {
     float density{}, activator{}, inhibitor{}, weight{};
     float outwardX{}, outwardY{}, polarityX{}, polarityY{};
+    float conductance{}, reserved0{}, reserved1{}, reserved2{};
 };
-static_assert(sizeof(Perception) == 32);
+static_assert(sizeof(Perception) == 48);
 
 struct Parameters {
     float radius = 24.0f;
@@ -50,6 +54,8 @@ struct Parameters {
     bool ecology=false;
     float growthRate=.06f, deathDelay=20, mutationRate=.12f, recycleYield=.8f;
     float decayRate=.015f, mineralization=.8f;
+    bool differentiation=false;
+    float sharingRate=0, roleResponse=1;
 };
 
 constexpr unsigned ResourceWidth = 64, ResourceHeight = 40, ResourceCount = ResourceWidth * ResourceHeight;
@@ -68,7 +74,9 @@ using ResourceField = std::array<ResourceCell,ResourceCount>;
 constexpr float RecycleScale=4096, BiomassCost=1;
 constexpr float FineRecycleScale=16777216;
 struct Traits { float elongation{}, motility{}, metabolism{}, adhesion{}; };
+struct RegulatoryTraits { float feedingBias{}, movementBias{}, boundaryResponse{}, chemicalResponse{}; };
 Traits traits(std::uint32_t genome);
+RegulatoryTraits regulatoryTraits(std::uint32_t genome);
 std::uint32_t packGenome(float elongation,float motility,float metabolism,float adhesion);
 struct alignas(16) EcologyStats {
     std::uint32_t alive{}, parents{}, candidates{}, emitted{};
@@ -79,6 +87,8 @@ struct alignas(16) EcologyStats {
 static_assert(sizeof(EcologyStats)==64);
 std::vector<Particle> seedEcosystem(std::uint32_t count,std::uint32_t seed);
 void grow(Particle& p,const Parameters& params);
+float supportEffort(const Particle& p);
+float transportWeight(const Particle& p,const Particle& q,const Parameters& params);
 void ecologyStep(std::vector<Particle>& particles,const Parameters& params,ResourceField& resources,
                  EcologyStats& stats,unsigned capacity);
 std::uint64_t crossFamilyContacts(const std::vector<Particle>& particles,float radius);
@@ -87,6 +97,7 @@ ResourceField seedResources();
 void validateResources(const ResourceField& field);
 unsigned resourceIndex(float x, float y);
 struct FoodSample { float concentration{}, gradientX{}, gradientY{}; };
+void differentiate(Particle& p,const Parameters& params,FoodSample food);
 FoodSample sampleFood(const ResourceField& field, float x, float y);
 std::uint32_t energyDemand(const Particle& p, const Parameters& params);
 void allocateResources(const std::vector<Particle>& particles, const Parameters& params, ResourceField& resources);

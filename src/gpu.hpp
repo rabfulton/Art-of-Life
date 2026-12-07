@@ -58,7 +58,7 @@ private:
     Resource<SDL_GPUBuffer> particles_[2], heads_, links_, perception_, resources_, uiBuffer_;
     Resource<SDL_GPUBuffer> ecologyStats_;
     Resource<SDL_GPUTransferBuffer> uiUpload_;
-    Resource<SDL_GPUComputePipeline> clear_, index_, perceive_, supply_, demand_, allocate_, simulate_;
+    Resource<SDL_GPUComputePipeline> clear_, index_, perceive_, transport_, supply_, demand_, allocate_, simulate_;
     Resource<SDL_GPUComputePipeline> ecologyReset_, ecologyClassify_, ecologyScatter_, ecologyFinish_;
     Resource<SDL_GPUTransferBuffer> statsDownload_;
     SDL_GPUFence* statsFence_{};

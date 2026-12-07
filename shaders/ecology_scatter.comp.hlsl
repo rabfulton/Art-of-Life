@@ -15,6 +15,7 @@ void main(uint3 tid : SV_DispatchThreadID) {
             Particle child=p;
             uint id; InterlockedAdd(stats[0].nextId,1,id);
             child.tags.y=id; child.parentId=p.tags.y; child.generation=p.generation+1;
+            child.feedingStats.xy=0; child.energyFlux=0;
             uint h=hash(id^p.genome^(stats[0].tick*0x9e3779b9));
             if ((h&65535)/65536.0<lifecycle.z) {
                 uint shift=((h>>16)&3)*8;

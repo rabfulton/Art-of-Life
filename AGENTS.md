@@ -1,5 +1,9 @@
 # Project instructions
 
+- Work directly on `main` and push tested milestone snapshots to
+  `https://github.com/rabfulton/Art-of-Life`. The user explicitly prefers this
+  workflow for the experimental project; feature branches/PRs are unnecessary.
+
 - Use the user's real NVIDIA GPU for GPU simulation/rendering validation. The
   desktop currently has an RTX 3060 Ti. Verify the selected device; reporting only
   the Vulkan backend is insufficient.

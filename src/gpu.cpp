@@ -43,8 +43,9 @@ struct alignas(16) SimUniforms {
     std::array<float,4> lifecycle;
     std::array<float,4> recycling;
     std::array<float,4> development;
+    std::array<float,4> habitat;
 };
-static_assert(sizeof(SimUniforms) == 240);
+static_assert(sizeof(SimUniforms) == 256);
 constexpr unsigned UiCapacity = 4 * 1024 * 1024;
 }
 
@@ -72,6 +73,7 @@ Gpu::Gpu(SDL_Window* window, bool debug)
     perceive_ = compute("perceive.comp", 3, 1);
     transport_ = compute("transport.comp",4,1);
     supply_ = compute("resources.comp",0,1);
+    plants_=compute("plants.comp",1,1);
     demand_ = compute("demand.comp",1,1);
     allocate_ = compute("allocate.comp",0,1);
     simulate_ = compute("simulate.comp", 5, 1);
@@ -81,6 +83,7 @@ Gpu::Gpu(SDL_Window* window, bool debug)
     ecologyFinish_=compute("ecology_finish.comp",0,1);
     ecologyStats_=buffer(sizeof(EcologyStats),SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE);
     resources_ = buffer(sizeof(ResourceField),SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE | SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
+    resourcesNext_ = buffer(sizeof(ResourceField),SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE | SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
     auto pv = shader("particles.vert", SDL_GPU_SHADERSTAGE_VERTEX, 1, 1);
     auto df = shader("density.frag", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0);
     splat_ = graphics(pv.get(), df.get(), SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, true);
@@ -202,8 +205,9 @@ Resource<SDL_GPUGraphicsPipeline> Gpu::graphics(SDL_GPUShader* vert, SDL_GPUShad
         [d](auto* p) { SDL_ReleaseGPUGraphicsPipeline(d, p); }};
 }
 
-void Gpu::seed(const std::vector<Particle>& state, bool resetEnvironment,unsigned slotCapacity) {
+void Gpu::seed(const std::vector<Particle>& state, bool resetEnvironment,unsigned slotCapacity,const ResourceField* environment) {
     validateParticles(state);
+    if (environment) validateResources(*environment);
     if (!resetEnvironment && ecology_ && slotCapacity==0) slotCapacity=count_;
     if (slotCapacity && (slotCapacity<state.size() || slotCapacity>MaxParticles)) throw std::invalid_argument("invalid population capacity");
     EcologyStats stats;
@@ -224,7 +228,7 @@ void Gpu::seed(const std::vector<Particle>& state, bool resetEnvironment,unsigne
     std::memcpy(mapped, state.data(), state.size()*sizeof(Particle));
     std::memcpy(static_cast<char*>(mapped)+size+sizeof(ResourceField),&stats,sizeof(stats));
     if (resetEnvironment) {
-        const auto field=seedResources();
+        const auto field=environment ? *environment : seedResources();
         std::memcpy(static_cast<char*>(mapped)+size,field.data(),sizeof(field));
     }
     SDL_UnmapGPUTransferBuffer(device_.get(), upload.get());
@@ -263,7 +267,8 @@ void Gpu::encodeTicks(SDL_GPUCommandBuffer* cmd, unsigned ticks, const Parameter
         {params.contraction,params.chemotaxis,params.active ? 1.0f : 0.0f,params.ecology ? 1.0f : 0.0f},
         {params.growthRate,params.deathDelay,params.mutationRate,params.recycleYield},
         {params.decayRate,params.mineralization,0,0},
-        {params.differentiation ? 1.0f : 0.0f,params.sharingRate,params.roleResponse,0}};
+        {params.differentiation ? 1.0f : 0.0f,params.sharingRate,params.roleResponse,0},
+        {params.vegetation ? 1.0f : 0.0f,params.plantGrowth,params.plantSpread,params.growthReserve}};
     for (unsigned tick = 0; tick < ticks; ++tick) {
         SDL_PushGPUComputeUniformData(cmd, 0, &uniform, sizeof(uniform));
         SDL_GPUStorageBufferReadWriteBinding headBinding{heads_.get(),false,0,0,0};
@@ -306,6 +311,14 @@ void Gpu::encodeTicks(SDL_GPUCommandBuffer* cmd, unsigned ticks, const Parameter
             SDL_BindGPUComputePipeline(energyPass,supply_.get());
             SDL_DispatchGPUCompute(energyPass,(ResourceCount+127)/128,1,1);
             SDL_EndGPUComputePass(energyPass);
+            if (params.vegetation) {
+                SDL_GPUStorageBufferReadWriteBinding plantBinding{resourcesNext_.get(),false,0,0,0};
+                energyPass=SDL_BeginGPUComputePass(cmd,nullptr,0,&plantBinding,1);
+                SDL_BindGPUComputePipeline(energyPass,plants_.get());
+                auto* input=resources_.get(); SDL_BindGPUComputeStorageBuffers(energyPass,0,&input,1);
+                SDL_DispatchGPUCompute(energyPass,(ResourceCount+127)/128,1,1); SDL_EndGPUComputePass(energyPass);
+                std::swap(resources_,resourcesNext_); energyBinding.buffer=resources_.get();
+            }
             energyPass=SDL_BeginGPUComputePass(cmd,nullptr,0,&energyBinding,1);
             SDL_BindGPUComputePipeline(energyPass,demand_.get());
             SDL_BindGPUComputeStorageBuffers(energyPass,0,&state,1);
@@ -376,7 +389,7 @@ void Gpu::resize(int width, int height, int canvasWidth, int canvasHeight) {
 }
 
 void Gpu::frame(unsigned ticks, const Parameters& params, const Camera& camera, int mode,
-    int width, int height, Rect canvas, const std::vector<UiVertex>& ui, bool darkMode) {
+    int width, int height, Rect canvas, const std::vector<UiVertex>& ui, bool darkMode,bool plantsVisible) {
     validateParameters(params);
     if (count_ == 0) throw std::logic_error("seed the simulation before rendering");
     if (width < 1 || height < 1 || canvas.w < 1 || canvas.h < 1) return;
@@ -417,7 +430,8 @@ void Gpu::frame(unsigned ticks, const Parameters& params, const Camera& camera, 
     SDL_DrawGPUPrimitives(pass, 6, count_ * 9, 0, 0);
     SDL_EndGPURenderPass(pass);
 
-    const std::array<float,8> displayUniform{canvas.w,canvas.h,static_cast<float>(mode),darkMode ? 1.0f : 0.0f,view.x,view.y,view.width,view.height};
+    const std::array<float,12> displayUniform{canvas.w,canvas.h,static_cast<float>(mode),darkMode ? 1.0f : 0.0f,view.x,view.y,view.width,view.height,
+        params.vegetation ? 1.0f : 0.0f,plantsVisible ? 1.0f : 0.0f,PlantCapacity,ResourceCapacity};
     SDL_PushGPUFragmentUniformData(cmd, 0, displayUniform.data(), sizeof(displayUniform));
     target.texture = output_.get(); target.clear_color = SDL_FColor{0.035f,0.047f,0.063f,1};
     pass = SDL_BeginGPURenderPass(cmd, &target, 1, nullptr);

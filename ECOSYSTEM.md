@@ -4,6 +4,10 @@ Version 0.4 adds an **Ecosystem** environment, selected by default or with key 6
 Version 0.5 extends it with heritable effort regulation and conservative local
 energy sharing; see [DIFFERENTIATION.md](DIFFERENTIATION.md). The lifecycle below
 still applies; historical ecological measurements predate this extension.
+Version 0.6 adds growing plants, mineral-limited regrowth, wider food sensing and
+biomass-scaled contact size; see [PLANTS_AND_FORAGING.md](PLANTS_AND_FORAGING.md).
+The current growth reserve is 0.10 and maximum growth rate 0.12/s; the equations
+and default measurements below describe the earlier 0.4 lifecycle checkpoint.
 The earlier five environments remain available for comparison. Ecosystem adds
 food-funded biomass growth, local patch reproduction, starvation, recycling,
 inherited traits, mutation, and differential survival/reproduction in a shared
@@ -141,10 +145,11 @@ charging or losing material. Dead slots do not participate in sensing, forces,
 food requests or rendering. All tick work remains on the GPU; dispatch currently
 covers the allocated slots, with immediate exits for inactive ones.
 
-Particles now occupy 96 bytes, including biomass, starvation, parent, generation,
+Particles now occupy 112 bytes, including biomass, starvation, parent, generation,
 effort allocation, net energy exchange and the regulatory genome. Perception is
 48 bytes, including local contact conductance.
-Food cells occupy 32 bytes, including detritus, pending recycling and input totals.
+Resource cells occupy 48 bytes, including minerals, plants, detritus, pending
+recycling and production/grazing/input totals.
 CPU layout assertions, SPIR-V validation and descriptor/stride tests cover these
 layouts. Population counters have their own small asynchronous readback, separate
 from the optional particle/body inspection worker. Reset and wounds invalidate

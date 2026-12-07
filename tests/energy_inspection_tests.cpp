@@ -107,6 +107,14 @@ int main() {
         std::stop_source cancelled; cancelled.request_stop();
         inspection.update(scattered,999,6.3f,cancelled.get_token());
         require(inspection.tick()==500,"cancelled body analysis replaced the previous snapshot");
+        auto pair=seedParticles(2,17);
+        pair[0].x=.5f; pair[1].x=WorldWidth-.5f; pair[0].y=pair[1].y=100;
+        pair[0].biomass=.5f; pair[1].biomass=1.5f;
+        pair[0].intake=.2f; pair[1].intake=.3f; pair[0].growth=.01f; pair[1].growth=.03f;
+        inspection.update(pair,501,4); const auto measured=inspection.hover(.5f,100,.1f);
+        require(measured && measured->body.patches==2 && std::abs(measured->body.radius-std::sqrt(.1875f))<1e-5f &&
+            std::abs(measured->body.intake-.5f)<1e-6f && std::abs(measured->body.growth-.04f)<1e-6f,
+            "periodic mass-weighted body size or feeding/growth totals are incorrect");
         std::cout<<"PASS: finite-resource sharing, source/energy ledgers, starvation, energy ablation, periodic hover/body detection, fragmentation, stale snapshots\n";
     } catch (const std::exception& e) { std::cerr<<"FAIL: "<<e.what()<<'\n'; return 1; }
 }

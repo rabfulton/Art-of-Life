@@ -71,7 +71,7 @@ no_growth = run("no-growth", ticks=12000, extra=("--no-growth",))
 assert no_growth[-1]["births"] == 0 and no_growth[-1]["biomass"] <= no_growth[0]["biomass"]+.01
 closed = run("closed", ticks=12000, extra=("--no-feeding",))
 def resource(r):
-    return r["field_fuel"]+r["detritus"]+r["biomass"]+r["energy"]*r["population"]
+    return r["field_fuel"]+r["field_plants"]+r["detritus"]+r["biomass"]+r["energy"]*r["population"]
 assert all(r["injected"] == 0 for r in closed)
 assert all(resource(b) <= resource(a)+.01 for a, b in zip(closed, closed[1:])), "closed ecosystem created nutrient equivalents"
 assert closed[-1]["births"] < baseline[42][100]["births"], "food input did not affect reproduction"

@@ -24,7 +24,9 @@ than only initial assembly. See [ACTIVE_TISSUE.md](ACTIVE_TISSUE.md). Those
 foundations now support differential survival and reproduction in a shared
 resource world. Heritable regulation of feeding, movement and structural effort,
 plus conservative local reserve sharing, are implemented in the next substrate;
-see [DIFFERENTIATION.md](DIFFERENTIATION.md). Next research milestones include
+see [DIFFERENTIATION.md](DIFFERENTIATION.md). Growing mineral-limited plant biomass,
+grazing, finite-range food seeking and food-funded body expansion are implemented;
+see [PLANTS_AND_FORAGING.md](PLANTS_AND_FORAGING.md). Next research milestones include
 body-level reproduction/ancestry, held-out adaptive-advantage experiments,
 predation/other resource strategies, checkpoints and specimen discovery tools.
 

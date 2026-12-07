@@ -1,5 +1,6 @@
 #include "gpu.hpp"
 #include "overlay.hpp"
+#include "plant_experiments.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -33,7 +34,7 @@ struct Options {
     std::optional<std::uint32_t> inspectId;
     unsigned frameLimit=0;
     unsigned warmupTicks=0;
-    bool profile=false, noInspection=false;
+    bool profile=false, noInspection=false, plantTest=false;
     bool darkMode=true;
     bool infoOpen=false;
     bool noActive=false, noContraction=false, noChemotaxis=false, noMotility=false, feedingCycle=false;
@@ -42,6 +43,8 @@ struct Options {
     bool noGrowth=false,noMutations=false,noRecycling=false;
     bool uniformFounders=false;
     bool noDifferentiation=false,noSharing=false;
+    bool noPlantGrowth=false,noPlantSpread=false,hidePlants=false;
+    std::optional<float> plantGrowth,plantSpread,growthReserve;
     std::optional<float> growthRate,mutationRate;
 };
 float realNumber(std::string_view value, float lo, float hi, const char* name) {
@@ -69,6 +72,7 @@ Options parse(int argc, char** argv) {
         if (arg=="--help" || arg=="-h") options.help=true;
         else if (arg=="--headless") options.headless=true;
         else if (arg=="--self-test") options.selfTest=options.headless=true;
+        else if (arg=="--self-test-plants") options.plantTest=options.headless=true;
         else if (arg=="--paused") options.paused=true;
         else if (arg=="--debug-gpu") options.debug=true;
         else if (arg=="--profile") options.profile=true;
@@ -81,6 +85,12 @@ Options parse(int argc, char** argv) {
         else if (arg=="--uniform-founders") options.uniformFounders=true;
         else if (arg=="--no-differentiation") options.noDifferentiation=true;
         else if (arg=="--no-sharing") options.noSharing=true;
+        else if (arg=="--no-plant-growth") options.noPlantGrowth=true;
+        else if (arg=="--no-plant-spread") options.noPlantSpread=true;
+        else if (arg=="--hide-plants") options.hidePlants=true;
+        else if (arg=="--plant-growth") options.plantGrowth=realNumber(value(),0,4,"plant growth rate");
+        else if (arg=="--plant-spread") options.plantSpread=realNumber(value(),0,2,"plant spreading rate");
+        else if (arg=="--growth-reserve") options.growthReserve=realNumber(value(),0,1,"retained growth reserve");
         else if (arg=="--growth-rate") options.growthRate=realNumber(value(),0,.5f,"growth rate");
         else if (arg=="--mutation-rate") options.mutationRate=realNumber(value(),0,1,"mutation rate");
         else if (arg=="--no-active") options.noActive=true;
@@ -144,7 +154,7 @@ Options parse(int argc, char** argv) {
 }
 
 void help() {
-    std::cout<<"Artificial Life Lab 0.5 - GPU ecology and differentiation laboratory\n\n"
+    std::cout<<"Artificial Life Lab 0.6 - growing plants and foraging tissue\n\n"
         "Usage: artlife [--particles N] [--seed N] [--preset NAME] [--paused] [--debug-gpu]\n"
         "       artlife --headless [--ticks N] [--capture image.bmp] [--view NAME] [options]\n"
         "       artlife --self-test\n\n"
@@ -160,8 +170,10 @@ void help() {
         "Time series: --trace metrics.csv (headless, each simulated second); --feeding-cycle (on/off/on thirds).\n"
         "Ecology: --capacity N, --growth-rate 0..0.5, --mutation-rate 0..1, --no-growth, --no-mutations, --no-recycling, --uniform-founders.\n"
         "Development: --no-differentiation fixes neutral effort; --no-sharing disables local energy exchange.\n"
+        "Plants: --plant-growth 0..4, --plant-spread 0..2, --no-plant-growth, --no-plant-spread, --hide-plants.\n"
+        "Growth: --growth-reserve 0..1 (Ecosystem default 0.10). --self-test-plants runs controlled GPU experiments.\n"
         "Controls: Space pause, N single tick, R reseed, 1-6 preset, V view, Q nutrients, D wound at cursor,\n"
-        "          I information, H mouseover checkbox, L roles, G toggle feeding, [/] speed, F home, S screenshot, scroll zoom, drag to pan, Esc quit.\n"
+        "          I information, H mouseover checkbox, L roles, P plant backdrop, G nutrient supply, [/] speed, F home, S screenshot, scroll zoom, drag to pan, Esc quit.\n"
         "Headless mode exits 77 if no Vulkan device is available (CTest skip).\n";
 }
 
@@ -183,6 +195,11 @@ al::Parameters configured(const Options& options, al::Preset preset) {
     if (options.noRecycling) { params.recycleYield=0; params.mineralization=0; }
     if (options.noDifferentiation) params.differentiation=false;
     if (options.noSharing) params.sharingRate=0;
+    if (options.plantGrowth) params.plantGrowth=*options.plantGrowth;
+    if (options.plantSpread) params.plantSpread=*options.plantSpread;
+    if (options.growthReserve) params.growthReserve=*options.growthReserve;
+    if (options.noPlantGrowth) params.plantGrowth=0;
+    if (options.noPlantSpread) params.plantSpread=0;
     al::validateParameters(params);
     return params;
 }
@@ -190,6 +207,10 @@ al::Parameters configured(const Options& options, al::Preset preset) {
 std::vector<al::Particle> initialState(const Options& options, const al::Parameters& params) {
     auto state=params.ecology ? al::seedEcosystem(options.count,options.seed) : al::seedParticles(options.count,options.seed,params.morphogenesis);
     for (auto& p : state) p.energy=options.initialEnergy;
+    if (params.vegetation) {
+        const auto environment=al::seedResources(true,options.seed);
+        for (auto& p:state) p.food=al::sampleFood(environment,p.x,p.y,true).concentration;
+    }
     if (params.ecology && options.uniformFounders) for (auto& p : state) p.genome=al::packGenome(.45f,.45f,.45f,.7f);
     return state;
 }
@@ -427,6 +448,7 @@ int selfTest(al::Gpu& gpu) {
     {
         auto params=parametersFor(Preset::Ecosystem);
         params.strength=params.signalCost=params.motionCost=params.growthRate=params.response=params.roleResponse=0;
+        params.vegetation=false;
         params.motility=0; params.signals=false; params.uptakeRate=.7f; params.maintenance=.1f; params.feedRate=.5f;
         auto pair=seedEcosystem(2,42);
         for (auto& p:pair) { p.x=15+2*p.id; p.y=200; p.species=0; }
@@ -497,13 +519,16 @@ void traceSample(std::ostream& out, al::Gpu& gpu, unsigned tick, const al::Param
     Inspection inspection; inspection.update(particles,tick,params.radius*.35f);
     std::unordered_set<unsigned> bodies;
     unsigned largest=0;
-    double withinBodyVariation=0;
+    double withinBodyVariation=0,bodyRadius=0;
     for (const auto& p : particles) if (const auto hit=inspection.hover(p.x,p.y,.001f)) {
-        if (bodies.insert(hit->body.id).second)
+        if (bodies.insert(hit->body.id).second) {
             withinBodyVariation+=hit->body.patches*std::sqrt(hit->body.feedingVariance+hit->body.movementVariance);
+            bodyRadius+=hit->body.patches*hit->body.radius;
+        }
         largest=std::max(largest,hit->body.patches);
     }
-    double biomass=0,detritus=0,injected=0;
+    double biomass=0,detritus=0,injected=0,plantMass=0,production=0,grazed=0,intake=0,growth=0,alignment=0;
+    unsigned growing=0;
     std::unordered_set<std::uint64_t> genotypes;
     std::unordered_set<std::uint32_t> regulatoryGenotypes;
     double feeding=0,movement=0,flux=0,edgeFeeding=0,coreFeeding=0;
@@ -513,10 +538,14 @@ void traceSample(std::ostream& out, al::Gpu& gpu, unsigned tick, const al::Param
         biomass+=p.biomass; genotypes.insert((static_cast<std::uint64_t>(p.regulatoryGenome)<<32)|p.genome);
         regulatoryGenotypes.insert(p.regulatoryGenome); generation=std::max(generation,p.generation);
         feeding+=p.feeding; movement+=p.movement; flux+=std::abs(p.energyFlux);
+        intake+=p.intake; growth+=p.growth; alignment+=p.foraging; growing+=p.growth>1e-6f;
         if (p.membrane>.7f) { edgeFeeding+=p.feeding; ++edgeCount; }
         if (p.membrane<.3f) { coreFeeding+=p.feeding; ++coreCount; }
     }
-    for (const auto& c : field) { detritus+=c.detritus+c.recycled/RecycleScale+c.recycledFine/FineRecycleScale; injected+=c.injected; }
+    for (const auto& c : field) {
+        detritus+=c.detritus+c.recycled/RecycleScale+c.recycledFine/FineRecycleScale; injected+=c.injected;
+        plantMass+=c.plants; production+=c.produced; grazed+=c.grazed;
+    }
     const auto ecology=params.ecology ? gpu.readEcologyStats() : EcologyStats{};
     out<<tick<<','<<tick*TickDt<<','<<params.feedRate<<','<<speed/n<<','<<a/n<<','<<inhibitor/n
        <<','<<energy/n<<','<<activity/n<<','<<fuel<<','<<translation/n/elapsed
@@ -527,17 +556,20 @@ void traceSample(std::ostream& out, al::Gpu& gpu, unsigned tick, const al::Param
     out<<','<<(params.ecology ? crossFamilyContacts(particles,params.radius) : 0)
        <<','<<feeding/n<<','<<movement/n<<','<<(particles.empty() ? 0 : std::max(0.0,1-feeding/n-movement/n))<<','<<withinBodyVariation/n
        <<','<<edgeFeeding/std::max(1u,edgeCount)<<','<<coreFeeding/std::max(1u,coreCount)
-       <<','<<flux/n<<','<<regulatoryGenotypes.size()<<'\n';
+       <<','<<flux/n<<','<<regulatoryGenotypes.size()<<','<<plantMass<<','<<production<<','<<grazed
+       <<','<<intake/n<<','<<growth/n<<','<<growing<<','<<alignment/n<<','<<bodyRadius/n<<'\n';
     previous=particles; previousTick=tick;
 }
 
 int headless(al::Gpu& gpu, const Options& options) {
     using namespace al;
     if (options.selfTest) return selfTest(gpu);
+    if (options.plantTest) return plantExperiments(gpu,options.capture);
     auto params=configured(options,options.preset);
     auto initial=initialState(options,params);
     const unsigned capacity=params.ecology ? (options.capacity ? options.capacity : std::min(MaxParticles,std::max(1024u,options.count*4))) : 0;
-    gpu.seed(initial,true,capacity);
+    const auto environment=seedResources(params.vegetation,options.seed);
+    gpu.seed(initial,true,capacity,&environment);
     const float normalFeed=params.feedRate;
     std::ofstream trace;
     std::vector<Particle> lastSample;
@@ -545,7 +577,7 @@ int headless(al::Gpu& gpu, const Options& options) {
     if (!options.trace.empty()) {
         trace.open(options.trace);
         if (!trace) throw std::runtime_error("failed to open trace CSV");
-        trace<<"tick,seconds,feed_rate,mean_speed,activator,inhibitor,energy,activity,field_fuel,seed_translation_speed,seed_deformation_speed,seed_radius,seed_aspect,body_count,largest_body,population,biomass,births,deaths,mutations,genotypes,max_generation,detritus,injected,lineage_1,lineage_2,lineage_3,lineage_4,cross_family_contacts,feeding_effort,movement_effort,support_effort,within_body_variation,edge_feeding,core_feeding,mean_abs_flux,regulatory_genotypes\n"<<std::setprecision(9);
+        trace<<"tick,seconds,feed_rate,mean_speed,activator,inhibitor,energy,activity,field_fuel,seed_translation_speed,seed_deformation_speed,seed_radius,seed_aspect,body_count,largest_body,population,biomass,births,deaths,mutations,genotypes,max_generation,detritus,injected,lineage_1,lineage_2,lineage_3,lineage_4,cross_family_contacts,feeding_effort,movement_effort,support_effort,within_body_variation,edge_feeding,core_feeding,mean_abs_flux,regulatory_genotypes,field_plants,plant_production,grazed,mean_intake,mean_growth,growing_patches,foraging_alignment,body_radius\n"<<std::setprecision(9);
         traceSample(trace,gpu,0,params,lastSample,lastSampleTick);
     }
     const auto start=std::chrono::steady_clock::now();
@@ -594,11 +626,15 @@ int headless(al::Gpu& gpu, const Options& options) {
         unsigned families=0; for (const auto n : s.lineages) families+=n;
         if (s.alive!=state.size() || s.alive>capacity || families!=s.alive) throw std::runtime_error("population counters disagree with live particles");
         std::cout<<"population="<<s.alive<<" capacity="<<capacity<<" births="<<s.births<<" deaths="<<s.deaths<<" mutations="<<s.mutations<<'\n';
+        double plantMass=0,production=0,grazed=0,biomass=0,growth=0;
+        for (const auto& c:gpu.readResources()) { plantMass+=c.plants; production+=c.produced; grazed+=c.grazed; }
+        for (const auto& p:state) { biomass+=p.biomass; growth+=p.growth; }
+        std::cout<<"biomass="<<biomass<<" growth_per_second="<<growth<<" plants="<<plantMass<<" plant_production="<<production<<" grazed="<<grazed<<'\n';
     }
     if (!options.dump.empty()) {
         std::ofstream csv(options.dump);
-        csv<<"id,species,x,y,vx,vy,activator,inhibitor,membrane,density,polarity_x,polarity_y,energy,activity,tension,biomass,starvation,genome,parent_id,generation,feeding_effort,movement_effort,support_effort,energy_flux,regulatory_genome\n"<<std::setprecision(9);
-        for (const auto& p : state) csv<<p.id<<','<<p.species<<','<<p.x<<','<<p.y<<','<<p.vx<<','<<p.vy<<','<<p.activator<<','<<p.inhibitor<<','<<p.membrane<<','<<p.density<<','<<p.polarityX<<','<<p.polarityY<<','<<p.energy<<','<<p.activity<<','<<p.tension<<','<<p.biomass<<','<<p.starvation<<','<<p.genome<<','<<p.parentId<<','<<p.generation<<','<<p.feeding<<','<<p.movement<<','<<supportEffort(p)<<','<<p.energyFlux<<','<<p.regulatoryGenome<<'\n';
+        csv<<"id,species,x,y,vx,vy,activator,inhibitor,membrane,density,polarity_x,polarity_y,energy,activity,tension,biomass,starvation,genome,parent_id,generation,feeding_effort,movement_effort,support_effort,energy_flux,regulatory_genome,intake,growth,sensed_food,foraging_alignment\n"<<std::setprecision(9);
+        for (const auto& p : state) csv<<p.id<<','<<p.species<<','<<p.x<<','<<p.y<<','<<p.vx<<','<<p.vy<<','<<p.activator<<','<<p.inhibitor<<','<<p.membrane<<','<<p.density<<','<<p.polarityX<<','<<p.polarityY<<','<<p.energy<<','<<p.activity<<','<<p.tension<<','<<p.biomass<<','<<p.starvation<<','<<p.genome<<','<<p.parentId<<','<<p.generation<<','<<p.feeding<<','<<p.movement<<','<<supportEffort(p)<<','<<p.energyFlux<<','<<p.regulatoryGenome<<','<<p.intake<<','<<p.growth<<','<<p.food<<','<<p.foraging<<'\n';
         csv.close(); if (!csv) throw std::runtime_error("failed to write state CSV");
     }
     if (!options.capture.empty()) {
@@ -620,10 +656,11 @@ int headless(al::Gpu& gpu, const Options& options) {
         ui.darkMode=options.darkMode;
         ui.infoOpen=options.infoOpen;
         ui.inspectionEnabled=!options.noInspection;
+        ui.plantsVisible=!options.hidePlants;
         if (params.ecology) ui.ecology=gpu.readEcologyStats();
         ui.capacity=gpu.capacity();
         overlay.build(1440,900,ui,mx,my);
-        gpu.frame(0,params,camera,options.mode,1440,900,Overlay::canvas(1440,900),overlay.vertices(),options.darkMode);
+        gpu.frame(0,params,camera,options.mode,1440,900,Overlay::canvas(1440,900),overlay.vertices(),options.darkMode,ui.plantsVisible);
         gpu.capture(options.capture);
         std::cout<<"Saved "<<options.capture<<'\n';
     }
@@ -636,6 +673,7 @@ int interactive(al::Gpu& gpu, SDL_Window* window, const Options& options) {
     state.darkMode=options.darkMode;
     state.infoOpen=options.infoOpen;
     state.inspectionEnabled=!options.noInspection;
+    state.plantsVisible=!options.hidePlants;
     Camera camera{WorldWidth/2,WorldHeight/2,options.zoom};
     Overlay overlay;
     Inspection inspection;
@@ -655,7 +693,8 @@ int interactive(al::Gpu& gpu, SDL_Window* window, const Options& options) {
         state.count=options.count;
         const auto initial=initialState(options,state.parameters);
         const unsigned capacity=state.parameters.ecology ? (options.capacity ? options.capacity : std::min(MaxParticles,std::max(1024u,options.count*4))) : 0;
-        gpu.seed(initial,true,capacity);
+        const auto environment=seedResources(state.parameters.vegetation,options.seed);
+        gpu.seed(initial,true,capacity,&environment);
         state.capacity=gpu.capacity();
         state.ecology={}; state.ecology.alive=options.count;
         for (const auto& p : initial) ++state.ecology.lineages[p.species];
@@ -696,6 +735,7 @@ int interactive(al::Gpu& gpu, SDL_Window* window, const Options& options) {
         case Action::Energy: state.mode=4; state.infoOpen=false; break;
         case Action::Nutrients: state.mode=5; state.infoOpen=false; break;
         case Action::Roles: state.mode=6; state.infoOpen=false; break;
+        case Action::Plants: state.plantsVisible=!state.plantsVisible; break;
         case Action::Info: state.infoOpen=!state.infoOpen; dragging=false; break;
         case Action::Inspection:
             state.inspectionEnabled=!state.inspectionEnabled;
@@ -752,6 +792,7 @@ int interactive(al::Gpu& gpu, SDL_Window* window, const Options& options) {
                 case SDLK_6: act(Action::Ecosystem); break;
                 case SDLK_V: state.mode=(state.mode+1)%7; state.infoOpen=false; break;
                 case SDLK_L: state.mode=6; state.infoOpen=false; break;
+                case SDLK_P: act(Action::Plants); break;
                 case SDLK_Q: act(Action::Nutrients); break;
                 case SDLK_I: act(Action::Info); break;
                 case SDLK_H: act(Action::Inspection); break;
@@ -852,7 +893,7 @@ int interactive(al::Gpu& gpu, SDL_Window* window, const Options& options) {
         const auto uiAfterStart=std::chrono::steady_clock::now();
         overlay.build(width,height,state,mx,my);
         const auto gpuStart=std::chrono::steady_clock::now();
-        gpu.frame(ticks,state.parameters,camera,state.mode,width,height,canvas,overlay.vertices(),state.darkMode);
+        gpu.frame(ticks,state.parameters,camera,state.mode,width,height,canvas,overlay.vertices(),state.darkMode,state.plantsVisible);
         const auto gpuEnd=std::chrono::steady_clock::now();
         if (capture) {
             std::filesystem::create_directories("captures");

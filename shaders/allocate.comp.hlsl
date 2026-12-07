@@ -6,8 +6,10 @@ void main(uint3 tid : SV_DispatchThreadID) {
     if (tid.x>=2560) return;
     ResourceCell c=cells[tid.x];
     float demand=c.demand/65536.0;
-    float taken=min(c.fuel,demand);
+    float food=habitat.x!=0 ? c.plants : c.fuel;
+    float taken=min(food,demand);
     c.allocation=demand>0 ? paidFraction(taken,demand) : 0;
-    c.fuel=max(0.0,c.fuel-taken);
+    if (habitat.x!=0) c.plants=max(0.0,c.plants-taken); else c.fuel=max(0.0,c.fuel-taken);
+    c.grazed+=taken;
     cells[tid.x]=c;
 }

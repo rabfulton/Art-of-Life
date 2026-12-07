@@ -70,10 +70,12 @@ std::vector<Particle> seedEcosystem(std::uint32_t count,std::uint32_t seed) {
     return result;
 }
 void grow(Particle& p,const Parameters& params) {
+    p.growth=0;
     if (!params.ecology) return;
     const float growth=std::min({std::max(0.0f,2-p.biomass),params.growthRate*TickDt*p.activity,
-        std::max(0.0f,p.energy-.3f)/BiomassCost});
+        std::max(0.0f,p.energy-params.growthReserve)/BiomassCost});
     p.biomass+=growth; p.energy=std::max(0.0f,p.energy-growth*BiomassCost);
+    p.growth=growth/TickDt;
     if (p.energy<.015f && p.activity<.2f) p.starvation+=TickDt;
     else p.starvation=std::max(0.0f,p.starvation-2*TickDt);
 }
@@ -126,6 +128,7 @@ void ecologyStep(std::vector<Particle>& state,const Parameters& params,ResourceF
         auto& p=state[i];
         Particle child=p;
         child.id=stats.nextId++; child.parentId=p.id; child.generation=p.generation+1;
+        child.intake=child.growth=child.energyFlux=0; // This tick's work belongs to the pre-division patch.
         const auto h=hash(child.id^p.genome^(stats.tick*0x9e3779b9u));
         if ((h&65535)/65536.0f<params.mutationRate) {
             const unsigned shift=((h>>16)&3)*8;

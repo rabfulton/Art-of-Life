@@ -49,7 +49,7 @@ def reflect(path):
         if category == "uniform":
             offsets = sorted((member, value[0]) for (ty, member, dec), value in members.items()
                              if ty == pointee and dec == 35)
-            expected = [0, 16, 32, 48, 112, 128, 144, 160, 176, 192, 208, 224] if path.name.endswith("comp.spv") else [0, 16]
+            expected = [0, 16, 32, 48, 112, 128, 144, 160, 176, 192, 208, 224, 240] if path.name.endswith("comp.spv") else [0, 16, 32] if path.name=="composite.frag.spv" else [0, 16]
             assert [offset for _, offset in offsets] == expected, f"{path.name}: uniform row offsets {offsets}"
     return bindings, decorations
 
@@ -60,8 +60,9 @@ EXPECTED = {
     "perceive.comp": {(0, 0): "storage", (0, 1): "storage", (0, 2): "storage", (1, 0): "storage", (2, 0): "uniform"},
     "transport.comp": {(0,0): "storage", (0,1): "storage", (0,2): "storage", (0,3): "storage", (1,0): "storage", (2,0): "uniform"},
     "resources.comp": {(1, 0): "storage", (2, 0): "uniform"},
+    "plants.comp": {(0,0): "storage", (1,0): "storage", (2,0): "uniform"},
     "demand.comp": {(0, 0): "storage", (1, 0): "storage", (2, 0): "uniform"},
-    "allocate.comp": {(1, 0): "storage"},
+    "allocate.comp": {(1, 0): "storage", (2,0): "uniform"},
     "simulate.comp": {(0, 0): "storage", (0, 1): "storage", (0, 2): "storage", (0, 3): "storage", (0, 4): "storage", (1, 0): "storage", (2, 0): "uniform"},
     "ecology_reset.comp": {(1,0): "storage", (1,1): "storage", (2,0): "uniform"},
     "ecology_classify.comp": {(1,0): "storage", (1,1): "storage", (1,2): "storage", (2,0): "uniform"},
@@ -81,9 +82,9 @@ for name, expected in EXPECTED.items():
     assert actual == expected, f"{name}: expected {expected}, got {actual}"
     if name in ("index.comp", "perceive.comp", "transport.comp", "simulate.comp", "particles.vert"):
         strides = {deco[6][0] for deco in decorations.values() if 6 in deco}
-        assert 96 in strides, f"{name}: particle stride must match sizeof(Particle) == 96"
+        assert 112 in strides, f"{name}: particle stride must match sizeof(Particle) == 112"
         if name in ("perceive.comp", "transport.comp", "simulate.comp"):
             assert 48 in strides, f"{name}: perception stride must be 48"
-    if name in ("resources.comp", "demand.comp", "allocate.comp", "simulate.comp"):
-        assert any(deco.get(6)==(32,) for deco in decorations.values()), f"{name}: resource cell stride must be 32"
+    if name in ("resources.comp", "plants.comp", "demand.comp", "allocate.comp", "simulate.comp"):
+        assert any(deco.get(6)==(48,) for deco in decorations.values()), f"{name}: resource cell stride must be 48"
 print("PASS: SDL descriptor sets, combined samplers, constant-buffer offsets, particle strides")

@@ -5,7 +5,7 @@
 #include <string_view>
 
 namespace al {
-enum class Action { Pause, Step, Reset, Membranes, Pursuit, Symbiosis, Protocells, Filaments, Ecosystem, Microscope, Particles, Density, Regulation, Energy, Nutrients, Roles, Info, Inspection, Feeding, Theme, Slower, Faster, Capture };
+enum class Action { Pause, Step, Reset, Membranes, Pursuit, Symbiosis, Protocells, Filaments, Ecosystem, Microscope, Particles, Density, Regulation, Energy, Nutrients, Roles, Plants, Info, Inspection, Feeding, Theme, Slower, Faster, Capture };
 struct UiState {
     Parameters parameters;
     Preset preset{};
@@ -21,6 +21,7 @@ struct UiState {
     EcologyStats ecology{};
     unsigned capacity=0;
     bool inspectionEnabled=true;
+    bool plantsVisible=true;
 };
 class Overlay {
 public:

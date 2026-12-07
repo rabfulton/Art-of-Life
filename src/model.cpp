@@ -76,6 +76,8 @@ Parameters parametersFor(Preset preset) {
             p.growthRate=.075f; p.targetDensity=12; p.pressure=2.8f;
             p.maxSpeed=35; p.friction=4.5f;
             p.differentiation=true; p.sharingRate=12;
+            p.vegetation=true; p.chemotaxis=2.5f;
+            p.growthRate=.12f; p.growthReserve=.10f;
         }
         break;
     }
@@ -154,6 +156,8 @@ void validateParameters(const Parameters& p) {
     if (!bounded(p.sharingRate,0,30) || !bounded(p.roleResponse,0,12) ||
         ((p.differentiation || p.sharingRate>0) && (!p.ecology || !p.morphogenesis)))
         throw std::invalid_argument("differentiation and sharing require ecological tissue and bounded rates");
+    if (!bounded(p.plantGrowth,0,4) || !bounded(p.plantSpread,0,2) || !bounded(p.growthReserve,0,1) ||
+        (p.vegetation && !p.ecology)) throw std::invalid_argument("invalid vegetation or growth reserve parameters");
 }
 
 void validateParticles(const std::vector<Particle>& particles,bool allowEmpty) {
@@ -178,6 +182,9 @@ void validateParticles(const std::vector<Particle>& particles,bool allowEmpty) {
         if (!std::isfinite(p.feeding) || !std::isfinite(p.movement) || p.feeding<0 || p.movement<0 ||
             p.feeding+p.movement>1.000001f || !std::isfinite(p.energyFlux) || std::abs(p.energyFlux)>120.001f)
             throw std::invalid_argument("invalid functional allocation or energy flux");
+        if (!std::isfinite(p.intake) || p.intake<0 || p.intake>100 || !std::isfinite(p.growth) || p.growth<0 || p.growth>1 ||
+            !std::isfinite(p.food) || p.food<0 || p.food>1.000001f || !std::isfinite(p.foraging) || std::abs(p.foraging)>1.000001f)
+            throw std::invalid_argument("invalid feeding, growth or food-sensing diagnostics");
     }
 }
 
@@ -221,10 +228,23 @@ Particle develop(Particle p, const Perception& s, const Parameters& params, Food
     p.density=s.density;
     const float anisotropy=params.ecology ? .05f+.95f*traits(p.genome).elongation : params.anisotropy;
     const float edge=std::max(0.0f,1-anisotropy)*p.membrane*(params.active ? .15f : 1.0f);
-    const float px=p.polarityX+TickDt*work*params.alignment*(s.polarityX-p.polarityX+edge*s.outwardX/std::max(outLength,1e-5f)+params.chemotaxis*food.gradientX);
-    const float py=p.polarityY+TickDt*work*params.alignment*(s.polarityY-p.polarityY+edge*s.outwardY/std::max(outLength,1e-5f)+params.chemotaxis*food.gradientY);
+    const float gradient=std::hypot(food.gradientX,food.gradientY);
+    const float seeking=params.vegetation ? 0 : 1;
+    const float px=p.polarityX+TickDt*work*params.alignment*(s.polarityX-p.polarityX+edge*s.outwardX/std::max(outLength,1e-5f)+params.chemotaxis*seeking*food.gradientX);
+    const float py=p.polarityY+TickDt*work*params.alignment*(s.polarityY-p.polarityY+edge*s.outwardY/std::max(outLength,1e-5f)+params.chemotaxis*seeking*food.gradientY);
     const float length=std::hypot(px,py);
     if (length>1e-5f) { p.polarityX=px/length; p.polarityY=py/length; }
+    if (params.vegetation && gradient>1e-6f) {
+        // Bounded angular steering can turn around from an exactly opposite
+        // heading; normalizing a vector sum alone gets stuck in that case.
+        const float angle=std::atan2(p.polarityX*food.gradientY-p.polarityY*food.gradientX,
+            p.polarityX*food.gradientX+p.polarityY*food.gradientY);
+        const float limit=TickDt*work*params.chemotaxis*(.25f+1.75f*(1-p.energy))*gradient/std::sqrt(gradient*gradient+.01f);
+        const float turn=std::clamp(angle,-limit,limit),c=std::cos(turn),sine=std::sin(turn),oldX=p.polarityX;
+        p.polarityX=c*oldX-sine*p.polarityY; p.polarityY=sine*oldX+c*p.polarityY;
+    }
+    p.food=food.concentration;
+    p.foraging=gradient>1e-6f ? std::clamp((p.polarityX*food.gradientX+p.polarityY*food.gradientY)/gradient,-1.0f,1.0f) : 0;
     return p;
 }
 
@@ -240,7 +260,7 @@ void accumulate(const Particle& p, const Particle& q, const Parameters& params, 
     const float a=(p.activator+q.activator)*.5f;
     const float scale=1-params.contraction*(p.tension+q.tension)*.5f;
     const float rest=std::min(1.0f,r/scale);
-    constexpr float beta = 0.22f;
+    const float beta = .22f*(params.vegetation ? std::sqrt((p.biomass+q.biomass)*.5f) : 1);
     float force = rest < beta ? params.repulsion * (rest / beta - 1.0f)
         : params.attraction[p.species * SpeciesCount + q.species] *
             (1.0f - std::abs(2.0f * rest - 1.0f - beta) / (1.0f - beta));
@@ -313,9 +333,10 @@ std::vector<Particle> step(const std::vector<Particle>& particles, const Paramet
         float ax=0,ay=0;
         neighbours(i,[&](std::size_t j) { if (i!=j) accumulate(particles[i],particles[j],params,ax,ay,perception[i],perception[j]); });
         Particle p=transported[i];
+        p.intake=p.growth=p.food=p.foraging=0;
         if (params.energyEnabled) metabolize(p,params,(*resources)[resourceIndex(p.x,p.y)]);
         if (params.morphogenesis) {
-            const auto food=resources && params.energyEnabled ? sampleFood(*resources,p.x,p.y) : FoodSample{.5f,0,0};
+            const auto food=resources && params.energyEnabled ? sampleFood(*resources,p.x,p.y,params.vegetation) : FoodSample{.5f,0,0};
             p=develop(p,perception[i],params,food);
             // The old allocation paid this tick's work; the new allocation takes
             // effect on the next tick, keeping propulsion and its bill aligned.

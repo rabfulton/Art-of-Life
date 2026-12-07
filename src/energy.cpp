@@ -11,10 +11,21 @@ float paidFraction(float paid, float requested) {
     return std::clamp(paid/requested,0.0f,1.0f);
 }
 }
-ResourceField seedResources() {
+ResourceField seedResources(bool vegetation,std::uint32_t seed) {
     ResourceField field;
-    for (unsigned y=0;y<ResourceHeight;++y) for (unsigned x=0;x<ResourceWidth;++x)
+    std::uint32_t state=seed^0x6ac690c5u;
+    std::array<float,5> phase{};
+    for (auto& p:phase) { state=state*1664525u+1013904223u; p=(state>>8)*(6.283185307f/16777216.0f); }
+    for (unsigned y=0;y<ResourceHeight;++y) for (unsigned x=0;x<ResourceWidth;++x) {
         field[x+y*ResourceWidth].supply=.15f+.85f*(.5f+.5f*std::cos((x+.5f)/ResourceWidth*6.283185307f)*std::sin((y+.5f)/ResourceHeight*6.283185307f));
+        if (vegetation) {
+            const float u=(x+.5f)/ResourceWidth*6.283185307f,v=(y+.5f)/ResourceHeight*6.283185307f;
+            const float n=.5f+.23f*std::sin(u+phase[0])*std::cos(2*v+phase[1])
+                +.2f*std::sin(3*u+phase[2])*std::sin(v+phase[3])+.12f*std::cos(4*(u+v)+phase[4]);
+            const float t=std::clamp((n-.42f)*3.0f,0.0f,1.0f);
+            field[x+y*ResourceWidth].plants=PlantCapacity*.85f*t*t*(3-2*t);
+        }
+    }
     return field;
 }
 unsigned resourceIndex(float x, float y) {
@@ -24,10 +35,12 @@ unsigned resourceIndex(float x, float y) {
 void validateResources(const ResourceField& field) {
     for (const auto& c : field) if (!std::isfinite(c.fuel) || c.fuel<0 || c.fuel>ResourceCapacity ||
         !std::isfinite(c.supply) || c.supply<0 || c.supply>1 || !std::isfinite(c.detritus) || c.detritus<0 ||
-        !std::isfinite(c.allocation) || c.allocation<0 || c.allocation>1 || !std::isfinite(c.injected) || c.injected<0)
+        !std::isfinite(c.allocation) || c.allocation<0 || c.allocation>1 || !std::isfinite(c.injected) || c.injected<0 ||
+        !std::isfinite(c.plants) || c.plants<0 || c.plants>PlantCapacity || !std::isfinite(c.grazed) || c.grazed<0 ||
+        !std::isfinite(c.produced) || c.produced<0)
         throw std::invalid_argument("invalid nutrient, detritus or allocation state");
 }
-FoodSample sampleFood(const ResourceField& field, float x, float y) {
+FoodSample sampleFood(const ResourceField& field, float x, float y,bool vegetation) {
     // Bilinear sampling at cell centres gives continuous sensing while uptake
     // retains the existing conservative, discrete cell allocation.
     const float gx=wrap(x,WorldWidth)/WorldWidth*ResourceWidth-.5f;
@@ -35,12 +48,25 @@ FoodSample sampleFood(const ResourceField& field, float x, float y) {
     const int ix=static_cast<int>(std::floor(gx)), iy=static_cast<int>(std::floor(gy));
     const float tx=gx-ix, ty=gy-iy;
     const auto fuel=[&](int cx,int cy) {
-        return field[(cx+static_cast<int>(ResourceWidth))%ResourceWidth+
-            ((cy+static_cast<int>(ResourceHeight))%ResourceHeight)*ResourceWidth].fuel/ResourceCapacity;
+        const auto& c=field[(cx+static_cast<int>(ResourceWidth))%ResourceWidth+
+            ((cy+static_cast<int>(ResourceHeight))%ResourceHeight)*ResourceWidth];
+        return vegetation ? c.plants/PlantCapacity : c.fuel/ResourceCapacity;
     };
     const float a=fuel(ix,iy),b=fuel(ix+1,iy),c=fuel(ix,iy+1),d=fuel(ix+1,iy+1);
-    return {(a+(b-a)*tx)*(1-ty)+(c+(d-c)*tx)*ty,
+    FoodSample result{(a+(b-a)*tx)*(1-ty)+(c+(d-c)*tx)*ty,
         (b-a)*(1-ty)+(d-c)*ty,(c-a)*(1-tx)+(d-b)*tx};
+    if (vegetation) {
+        const auto at=[&](float px,float py) {
+            const float sx=wrap(px,WorldWidth)/16-.5f,sy=wrap(py,WorldHeight)/16-.5f;
+            const int ix=static_cast<int>(std::floor(sx)),iy=static_cast<int>(std::floor(sy));
+            const float fx=sx-ix,fy=sy-iy;
+            return (fuel(ix,iy)*(1-fx)+fuel(ix+1,iy)*fx)*(1-fy)+
+                (fuel(ix,iy+1)*(1-fx)+fuel(ix+1,iy+1)*fx)*fy;
+        };
+        result.gradientX=at(x+FoodSenseRadius,y)-at(x-FoodSenseRadius,y);
+        result.gradientY=at(x,y+FoodSenseRadius)-at(x,y-FoodSenseRadius);
+    }
+    return result;
 }
 std::uint32_t energyDemand(const Particle& p, const Parameters& params) {
     const float surface=params.ecology ? std::sqrt(p.biomass)*(.7f+.9f*traits(p.genome).metabolism) : 1;
@@ -48,7 +74,7 @@ std::uint32_t energyDemand(const Particle& p, const Parameters& params) {
     const float wanted=std::min(1-p.energy,params.uptakeRate*surface*TickDt*feeding);
     return static_cast<std::uint32_t>(std::max(0.0f,std::floor(wanted*DemandScale)));
 }
-void allocateResources(const std::vector<Particle>& particles, const Parameters& params, ResourceField& field) {
+void advanceResources(const Parameters& params,ResourceField& field) {
     validateResources(field);
     for (auto& cell : field) {
         if (!std::isfinite(cell.fuel) || cell.fuel<0 || cell.fuel>ResourceCapacity || !std::isfinite(cell.supply) || cell.supply<0 || cell.supply>1)
@@ -61,17 +87,35 @@ void allocateResources(const std::vector<Particle>& particles, const Parameters&
         cell.fuel+=added; cell.injected+=added;
         cell.demand=0; cell.allocation=0;
     }
+    if (params.vegetation) {
+        const auto before=field;
+        for (unsigned y=0;y<ResourceHeight;++y) for (unsigned x=0;x<ResourceWidth;++x) {
+            const auto index=x+y*ResourceWidth; auto& cell=field[index];
+            const auto plant=[&](unsigned cx,unsigned cy) { return before[cx+cy*ResourceWidth].plants; };
+            const float neighbors=plant((x+1)%ResourceWidth,y)+plant((x+ResourceWidth-1)%ResourceWidth,y)
+                +plant(x,(y+1)%ResourceHeight)+plant(x,(y+ResourceHeight-1)%ResourceHeight);
+            cell.plants+=params.plantSpread*TickDt*(neighbors-4*cell.plants);
+            const float growth=std::min({cell.fuel,PlantCapacity-cell.plants,
+                params.plantGrowth*TickDt*cell.supply*cell.plants*(1-cell.plants/PlantCapacity)});
+            cell.plants+=growth; cell.fuel-=growth; cell.produced+=growth;
+        }
+    }
+}
+void allocateResources(const std::vector<Particle>& particles, const Parameters& params, ResourceField& field) {
+    advanceResources(params,field);
     for (const auto& p : particles) field[resourceIndex(p.x,p.y)].demand+=energyDemand(p,params);
     for (auto& cell : field) {
         const float demand=cell.demand/DemandScale;
-        const float taken=std::min(cell.fuel,demand);
+        auto& food=params.vegetation ? cell.plants : cell.fuel;
+        const float taken=std::min(food,demand);
         cell.allocation=demand>0 ? paidFraction(taken,demand) : 0;
-        cell.fuel=std::max(0.0f,cell.fuel-taken);
+        food=std::max(0.0f,food-taken); cell.grazed+=taken;
     }
 }
 EnergyBudget metabolize(Particle& p, const Parameters& params, const ResourceCell& cell) {
     EnergyBudget budget;
     budget.uptake=energyDemand(p,params)/DemandScale*cell.allocation;
+    p.intake=budget.uptake/TickDt;
     float available=std::min(1.0f,p.energy+budget.uptake);
     const auto g=traits(p.genome);
     const float maintenance=params.maintenance*TickDt*(params.ecology ? p.biomass*(.6f+1.3f*g.metabolism) : 1);

@@ -25,10 +25,12 @@ struct alignas(16) Particle {
     std::uint32_t parentId=0xffffffffu, generation=0;
     float feeding=1.0f/3, movement=1.0f/3, energyFlux=0;
     std::uint32_t regulatoryGenome=128u|(128u<<8)|(191u<<16)|(191u<<24);
+    float intake=0, growth=0, food=0, foraging=0;
 };
-static_assert(sizeof(Particle) == 96);
+static_assert(sizeof(Particle) == 112);
 static_assert(offsetof(Particle,tension)==24 && offsetof(Particle,activator)==32 && offsetof(Particle,polarityX)==48);
 static_assert(offsetof(Particle,feeding)==80 && offsetof(Particle,regulatoryGenome)==92);
+static_assert(offsetof(Particle,intake)==96);
 
 struct alignas(16) Perception {
     float density{}, activator{}, inhibitor{}, weight{};
@@ -56,10 +58,13 @@ struct Parameters {
     float decayRate=.015f, mineralization=.8f;
     bool differentiation=false;
     float sharingRate=0, roleResponse=1;
+    bool vegetation=false;
+    float plantGrowth=.8f, plantSpread=.12f, growthReserve=.3f;
 };
 
 constexpr unsigned ResourceWidth = 64, ResourceHeight = 40, ResourceCount = ResourceWidth * ResourceHeight;
 constexpr float ResourceCapacity = 2, DemandScale = 65536;
+constexpr float PlantCapacity=8, FoodSenseRadius=48;
 struct alignas(16) ResourceCell {
     float fuel = ResourceCapacity, allocation = 0;
     std::uint32_t demand = 0;
@@ -68,8 +73,10 @@ struct alignas(16) ResourceCell {
     std::uint32_t recycled=0;
     float injected=0;
     std::uint32_t recycledFine=0;
+    float plants=0, grazed=0, produced=0, reserved=0;
 };
-static_assert(sizeof(ResourceCell)==32);
+static_assert(sizeof(ResourceCell)==48);
+static_assert(offsetof(ResourceCell,plants)==32);
 using ResourceField = std::array<ResourceCell,ResourceCount>;
 constexpr float RecycleScale=4096, BiomassCost=1;
 constexpr float FineRecycleScale=16777216;
@@ -93,12 +100,13 @@ void ecologyStep(std::vector<Particle>& particles,const Parameters& params,Resou
                  EcologyStats& stats,unsigned capacity);
 std::uint64_t crossFamilyContacts(const std::vector<Particle>& particles,float radius);
 struct EnergyBudget { float uptake{}, maintenance{}, work{}; };
-ResourceField seedResources();
+ResourceField seedResources(bool vegetation=false,std::uint32_t seed=42);
+void advanceResources(const Parameters& params,ResourceField& resources);
 void validateResources(const ResourceField& field);
 unsigned resourceIndex(float x, float y);
 struct FoodSample { float concentration{}, gradientX{}, gradientY{}; };
 void differentiate(Particle& p,const Parameters& params,FoodSample food);
-FoodSample sampleFood(const ResourceField& field, float x, float y);
+FoodSample sampleFood(const ResourceField& field, float x, float y,bool vegetation=false);
 std::uint32_t energyDemand(const Particle& p, const Parameters& params);
 void allocateResources(const std::vector<Particle>& particles, const Parameters& params, ResourceField& resources);
 EnergyBudget metabolize(Particle& particle, const Parameters& params, const ResourceCell& cell);

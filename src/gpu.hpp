@@ -32,9 +32,10 @@ public:
     ~Gpu();
     Gpu(const Gpu&) = delete;
     Gpu& operator=(const Gpu&) = delete;
-    void seed(const std::vector<Particle>& particles, bool resetEnvironment = true, unsigned slotCapacity = 0);
+    void seed(const std::vector<Particle>& particles, bool resetEnvironment = true, unsigned slotCapacity = 0,
+              const ResourceField* environment = nullptr);
     void frame(unsigned ticks, const Parameters& params, const Camera& camera, int mode,
-               int width, int height, Rect canvas, const std::vector<UiVertex>& overlay, bool darkMode = true);
+               int width, int height, Rect canvas, const std::vector<UiVertex>& overlay, bool darkMode = true,bool plantsVisible = true);
     void advance(unsigned ticks, const Parameters& params);
     std::vector<Particle> readParticles();
     ResourceField readResources();
@@ -55,10 +56,10 @@ private:
     Resource<SDL_GPUDevice> device_;
     Resource<SDL_Window> claim_;
     SDL_Window* window_{};
-    Resource<SDL_GPUBuffer> particles_[2], heads_, links_, perception_, resources_, uiBuffer_;
+    Resource<SDL_GPUBuffer> particles_[2], heads_, links_, perception_, resources_, resourcesNext_, uiBuffer_;
     Resource<SDL_GPUBuffer> ecologyStats_;
     Resource<SDL_GPUTransferBuffer> uiUpload_;
-    Resource<SDL_GPUComputePipeline> clear_, index_, perceive_, transport_, supply_, demand_, allocate_, simulate_;
+    Resource<SDL_GPUComputePipeline> clear_, index_, perceive_, transport_, supply_, plants_, demand_, allocate_, simulate_;
     Resource<SDL_GPUComputePipeline> ecologyReset_, ecologyClassify_, ecologyScatter_, ecologyFinish_;
     Resource<SDL_GPUTransferBuffer> statsDownload_;
     SDL_GPUFence* statsFence_{};

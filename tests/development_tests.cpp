@@ -15,6 +15,7 @@ al::Parameters isolated() {
     auto p=al::parametersFor(al::Preset::Ecosystem);
     p.strength=p.feedRate=p.uptakeRate=p.maintenance=p.signalCost=p.motionCost=p.growthRate=0;
     p.motility=0; p.signals=false; p.response=0; p.roleResponse=0;
+    p.vegetation=false;
     return p;
 }
 }

@@ -63,9 +63,9 @@ EnvironmentInfo environmentInfo(Preset preset) {
         "LOOK FOR ELONGATION, BENDING AND CHANGING REGULATION. FOOD DEPLETION CAN SLOW ACTIVE CHANGES.",
         "MATERIAL CAN REARRANGE OR BE REMOVED BY WOUNDING. GROWTH, HEREDITY AND REPRODUCTION ARE FUTURE WORK."};
     case Preset::Ecosystem: return {
-        "PATCHES GROW, DIVIDE AND INHERIT TWO GENOMES. LOCAL SIGNALS DIVIDE EFFORT BETWEEN FEEDING, MOVEMENT AND SUPPORT. NEARBY RELATED PATCHES SHARE ENERGY.",
-        "L SHOWS LOCAL ROLES: TEAL FEEDS, AMBER MOVES, VIOLET SUPPORTS. WATCH REGIONS OF ONE BODY. Q SHOWS FOOD; HOVER REPORTS EFFORT AND ENERGY FLOW.",
-        "OTHER VIEWS TRACK FOUNDER COLOURS. BODIES ARE CONNECTED MATERIAL, NOT EXPLICIT ORGANISMS. REPRODUCTION IS PATCH DIVISION. EXTINCTION PERSISTS UNTIL R."};
+        "PLANTS GROW FROM MINERALS AND SPREAD. PATCHES GRAZE THEM, GAIN BIOMASS AND DIVIDE. HERITABLE LOCAL RULES CONTROL FEEDING, MOVEMENT AND SUPPORT.",
+        "WATCH GRAZED CLEARINGS REGROW. Q MAPS PLANTS; P HIDES THEIR BACKDROP. L MAPS ROLES. HOVER REPORTS INTAKE, GROWTH, BODY BIOMASS AND RADIUS.",
+        "BODIES ARE PERMEABLE CONNECTED MATERIAL. DIVISION IS LOCAL. LIVING PREY ARE NOT DIGESTED. G STOPS MINERAL INPUT; PLANTS CAN USE REMAINING SOIL."};
     }
     return {};
 }
@@ -175,12 +175,14 @@ void Overlay::information(const UiState& s) {
         std::snprintf(buffer,sizeof(buffer),"SIGNALS %s / CONTRACTION %.2f / MOTILITY %.2f",s.parameters.signals ? "ON" : "OFF",s.parameters.contraction,s.parameters.motility);
         y=wrappedText(left,y,column,buffer,light,scale);
     }
-    if (s.parameters.energyEnabled) std::snprintf(buffer,sizeof(buffer),"ENERGY ON / FOOD INPUT %.2f",s.parameters.feedRate);
+    if (s.parameters.energyEnabled) std::snprintf(buffer,sizeof(buffer),s.parameters.vegetation ? "RESERVES ON / MINERAL INPUT %.2f" : "ENERGY ON / FOOD INPUT %.2f",s.parameters.feedRate);
     else std::snprintf(buffer,sizeof(buffer),"ENERGY BUDGET DISABLED");
     y=wrappedText(left,y,column,buffer,light,scale)+14;
     if (s.parameters.ecology) {
         std::snprintf(buffer,sizeof(buffer),"GROWTH %.3f / MUTATION %.0f%%",s.parameters.growthRate,100*s.parameters.mutationRate);
         y=wrappedText(left,y,column,buffer,light,scale)+8;
+        std::snprintf(buffer,sizeof(buffer),"PLANT GROWTH %.2f / SPREAD %.2f",s.parameters.plantGrowth,s.parameters.plantSpread);
+        y=wrappedText(left,y,column,buffer,light,scale);
         std::snprintf(buffer,sizeof(buffer),"ROLES %s / SHARING %.0f PER SECOND",s.parameters.differentiation ? "ON" : "OFF",s.parameters.sharingRate);
         y=wrappedText(left,y,column,buffer,light,scale)+8;
     }
@@ -206,9 +208,10 @@ void Overlay::information(const UiState& s) {
     shortcut("HOVER","PATCH AND BODY STATS");
     shortcut("H","TOGGLE MOUSEOVER INFO");
     if (s.parameters.morphogenesis) shortcut("D","WOUND AT CURSOR");
-    if (s.parameters.energyEnabled) shortcut("G","TOGGLE FOOD SUPPLY");
+    if (s.parameters.energyEnabled) shortcut("G",s.parameters.vegetation ? "MINERAL INPUT ON / OFF" : "TOGGLE FOOD SUPPLY");
     if (s.parameters.ecology) shortcut("Q","NUTRIENT MAP");
     if (s.parameters.ecology) shortcut("L","FEED / MOVE / SUPPORT MAP");
+    if (s.parameters.vegetation) shortcut("P","PLANT BACKDROP");
     shortcut("S","SAVE IMAGE");
     shortcut("ESC","QUIT");
 }
@@ -263,7 +266,7 @@ void Overlay::build(int width, int height, const UiState& s, float mouseX, float
         std::snprintf(row,sizeof(row),"BIRTHS %u / DEATHS %u",s.ecology.births,s.ecology.deaths); text(24,690,row,light,1.0f);
         std::snprintf(row,sizeof(row),"MUTATIONS %u",s.ecology.mutations); text(24,711,row,light,1.0f);
         text(24,732,"Q: FOOD / REMAINS MAP",dim,1.0f);
-        button({24,754,224,30},s.parameters.feedRate>0 ? "G  FEEDING ON" : "G  FEEDING OFF",Action::Feeding,s.parameters.feedRate>0);
+        button({24,754,224,30},s.parameters.feedRate>0 ? "G  MINERALS ON" : "G  MINERALS OFF",Action::Feeding,s.parameters.feedRate>0);
     } else if (!s.parameters.ecology && s.parameters.morphogenesis && height>=772) {
         // The sixth environment occupies the former legend heading.
         text(24,556,"REGULATION VIEW [V]",dim,1.2f);
@@ -337,7 +340,7 @@ void Overlay::build(int width, int height, const UiState& s, float mouseX, float
             key(560,{.57f,.40f,.96f},"INHIBITOR");
             key(644,{.18f,.88f,.72f},"BOUNDARY");
         } else if (s.mode==5) {
-            key(476,{.18f,.88f,.72f},"FOOD"); key(560,{1,.64f,.20f},"REMAINS");
+            key(476,{.18f,.88f,.72f},s.parameters.vegetation ? "PLANTS" : "FOOD"); key(560,{1,.64f,.20f},"REMAINS");
         } else {
             key(476,{.16f,.94f,.72f},"FEED"); key(548,{1,.62f,.20f},"MOVE"); key(620,{.59f,.41f,.98f},"SUPPORT");
             if (!s.parameters.differentiation) text(476,y-17,"FIXED ALLOCATION / CONTROL",dim,1.0f);
@@ -359,6 +362,8 @@ void Overlay::build(int width, int height, const UiState& s, float mouseX, float
     const float px=32.0f/cv.width*canvas(width,height).w;
     rect({static_cast<float>(width)-180,static_cast<float>(height)-115,px,2},dim);
     text(static_cast<float>(width)-180,static_cast<float>(height)-136,"32 UNITS",dim,1);
+    if (s.parameters.vegetation && s.mode!=2)
+        button({static_cast<float>(width)-300,static_cast<float>(height)-120,100,28},s.plantsVisible ? "P PLANTS ON" : "P PLANTS OFF",Action::Plants,s.plantsVisible,1.0f);
     if (s.inspectionEnabled && s.inspection) {
         const auto& hit=*s.inspection;
         const auto& p=hit.particle; const auto& b=hit.body;
@@ -371,9 +376,17 @@ void Overlay::build(int width, int height, const UiState& s, float mouseX, float
         rect({x-1,y-1,cardWidth+2,cardHeight+2},{.25f,.39f,.40f});
         rect({x,y,cardWidth,cardHeight},{.035f,.052f,.07f,.97f});
         std::snprintf(buffer,sizeof(buffer),s.parameters.ecology ? "PATCH %u / FAMILY %u" : "PATCH %u / SPECIES %u",p.id,p.species+1); text(x+16,y+18,buffer,mint,1.3f);
-        std::snprintf(buffer,sizeof(buffer),"POSITION  %.1f / %.1f",p.x,p.y); text(x+16,y+46,buffer,light,1.1f);
-        std::snprintf(buffer,sizeof(buffer),"SPEED     %.3f",std::hypot(p.vx,p.vy)); text(x+16,y+67,buffer,light,1.1f);
-        std::snprintf(buffer,sizeof(buffer),"DENSITY   %.3f",p.density); text(x+16,y+88,buffer,light,1.1f);
+        if (s.parameters.ecology) std::snprintf(buffer,sizeof(buffer),"POS %.1f/%.1f / V %.2f",p.x,p.y,std::hypot(p.vx,p.vy));
+        else std::snprintf(buffer,sizeof(buffer),"POSITION  %.1f / %.1f",p.x,p.y);
+        text(x+16,y+46,buffer,light,1.1f);
+        if (s.parameters.ecology) {
+            const auto g=traits(p.genome);
+            std::snprintf(buffer,sizeof(buffer),"SHAPE %.2f MOVE %.2f META %.2f ADH %.2f",g.elongation,g.motility,g.metabolism,g.adhesion);
+        } else std::snprintf(buffer,sizeof(buffer),"SPEED     %.3f",std::hypot(p.vx,p.vy));
+        text(x+16,y+67,buffer,light,s.parameters.ecology ? 1.0f : 1.1f);
+        if (s.parameters.vegetation) std::snprintf(buffer,sizeof(buffer),"DENSITY %.2f / FOOD %.2f",p.density,p.food*PlantCapacity);
+        else std::snprintf(buffer,sizeof(buffer),"DENSITY   %.3f",p.density);
+        text(x+16,y+88,buffer,light,1.1f);
         if (s.parameters.energyEnabled) std::snprintf(buffer,sizeof(buffer),"ENERGY    %.3f / 1.000",p.energy);
         else std::snprintf(buffer,sizeof(buffer),"ENERGY OFF / CONTROL");
         text(x+16,y+109,buffer,light,1.1f);
@@ -381,12 +394,11 @@ void Overlay::build(int width, int height, const UiState& s, float mouseX, float
         std::snprintf(buffer,sizeof(buffer),"WORK %.0f%% / TENSION %.3f",100*p.activity,p.tension); text(x+16,y+145,buffer,light,1.05f);
         std::snprintf(buffer,sizeof(buffer),"A %.3f / I %.3f / M %.3f",p.activator,p.inhibitor,p.membrane); text(x+16,y+166,buffer,light,1.05f);
         if (s.parameters.ecology) {
-            const auto g=traits(p.genome);
             std::snprintf(buffer,sizeof(buffer),"BIOMASS %.3f / GENERATION %u",p.biomass,p.generation); text(x+16,y+187,buffer,light,1.0f);
             if (p.parentId==0xffffffffu) std::snprintf(buffer,sizeof(buffer),"FOUNDER FAMILY %u / SEED PATCH",p.species+1);
             else std::snprintf(buffer,sizeof(buffer),"FAMILY %u / PARENT %u",p.species+1,p.parentId);
             text(x+16,y+208,buffer,light,1.0f);
-            std::snprintf(buffer,sizeof(buffer),"SHAPE %.2f MOVE %.2f META %.2f ADH %.2f",g.elongation,g.motility,g.metabolism,g.adhesion); text(x+16,y+229,buffer,mint,1.0f);
+            std::snprintf(buffer,sizeof(buffer),"INTAKE %.3f / GROWTH %.3f /S",p.intake,p.growth); text(x+16,y+229,buffer,mint,1.0f);
             std::snprintf(buffer,sizeof(buffer),"EFFORT F %.0f%% M %.0f%% S %.0f%%",100*p.feeding,100*p.movement,100*supportEffort(p)); text(x+16,y+250,buffer,light,1.05f);
             std::snprintf(buffer,sizeof(buffer),"FLOW %+.3f ENERGY/S",p.energyFlux); text(x+16,y+271,buffer,mint,1.05f);
         }
@@ -398,10 +410,16 @@ void Overlay::build(int width, int height, const UiState& s, float mouseX, float
         else std::snprintf(buffer,sizeof(buffer),"TOTAL ENERGY %.2f",b.totalEnergy);
         text(x+16,y+256,buffer,light,1.0f);
         std::snprintf(buffer,sizeof(buffer),"MEAN ENERGY %.3f / WORK %.0f%%",b.totalEnergy/b.patches,100*b.activity); text(x+16,y+277,buffer,light,1.0f);
-        std::snprintf(buffer,sizeof(buffer),"MEAN SPEED %.3f",b.speed); text(x+16,y+298,buffer,light,1.1f);
+        if (s.parameters.ecology) std::snprintf(buffer,sizeof(buffer),"RADIUS %.1f / SPEED %.2f",b.radius,b.speed);
+        else std::snprintf(buffer,sizeof(buffer),"MEAN SPEED %.3f",b.speed);
+        text(x+16,y+298,buffer,light,1.05f);
         if (s.parameters.ecology) std::snprintf(buffer,sizeof(buffer),"BODY F %.0f%% M %.0f%% S %.0f%%",100*b.feeding,100*b.movement,100*std::max(0.0f,1-b.feeding-b.movement));
         else std::snprintf(buffer,sizeof(buffer),"BODY A %.3f / I %.3f",b.activator,b.inhibitor);
         text(x+16,y+320,buffer,light,1.05f);
+        if (s.parameters.ecology) {
+            std::snprintf(buffer,sizeof(buffer),"INTAKE %.2f / GROWTH %.2f /S",b.intake,b.growth);
+            text(x+16,y+338,buffer,mint,1.0f);
+        }
         const auto age=s.tick>=hit.tick ? s.tick-hit.tick : 0;
         std::snprintf(buffer,sizeof(buffer),"SAMPLE AGE %.2f SIM S",age*static_cast<double>(TickDt)); text(x+16,y+354,buffer,dim,1.0f);
         // Reticle follows the selected sampled particle, including periodic images.

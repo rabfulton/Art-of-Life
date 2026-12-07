@@ -9,6 +9,10 @@ Ecosystem patches also inherit regulatory genes that divide a limited effort
 budget between feeding, movement and support. Nearby related material exchanges
 reserves, allowing feeding regions to support other tissue. See
 [DIFFERENTIATION.md](DIFFERENTIATION.md) for the model, controls and evidence.
+Living plant biomass now grows from minerals and spreads through the habitat.
+Consumers sense food within 48 world units, graze it and gain physical body size.
+See [PLANTS_AND_FORAGING.md](PLANTS_AND_FORAGING.md) for equations and controlled
+growth/foraging experiments.
 The earlier five presets remain available as baselines and controlled experiments.
 See [ECOSYSTEM.md](ECOSYSTEM.md) for the lifecycle, heredity, measurements and limits.
 
@@ -67,10 +71,11 @@ seed so comparisons start from the same particle configuration.
 | V | Cycle microscope / particles / density / regulation / energy / nutrients / roles |
 | Q | Show the nutrient and decomposing-remains map |
 | L / Roles tab | Show feeding (teal), movement (amber), support (violet) investment |
+| P / Plants button | Toggle the plant backdrop; Q still shows the food map |
 | I / Info tab | Open/close the selected environment's model guide and shortcuts |
 | Hover material | Inspect patch state and connected-body statistics |
 | H / Mouseover Info checkbox | Enable/disable the hover card and inspection work |
-| G | Toggle external feeding |
+| G | Toggle mineral input in Ecosystem; direct food supply in fixed-population presets |
 | T | Toggle black background / light stained slide |
 | D over canvas | Excise material; observe the local wound response |
 | [ / ] | Halve/double requested simulation speed, 0.125–8x |
@@ -101,6 +106,12 @@ population change; `--uniform-founders` starts every patch with identical DNA.
 Roles are continuous investments that sum to one, rather than assigned cell
 types. Hover reports patch/body effort and signed local energy exchange per
 simulated second. Use `--no-sharing` or `--no-differentiation` for controls.
+Ecosystem food is growing plant biomass, with mineral nutrients and detritus in
+separate stores. Green granules depict the plant field; grazing depletes it and
+surviving plants regrow and spread. P hides the backdrop, and Density remains a
+consumer-only view. Hover includes intake and growth per simulated second,
+sampled food, body biomass and radius of gyration. G stops mineral replenishment;
+plants can continue using remaining minerals and recycled material.
 Ecosystem inocula have random positions, sizes, outlines and chemical phases,
 repeatable by seed. The Mouseover Info checkbox below Reset World, or H, disables
 both hover overlays and particle-inspection work; it retains its state across
@@ -221,14 +232,15 @@ Each baseline GPU tick has **three separate compute passes**:
 Morphogenesis adds a perception pass between indexing and simulation. It computes
 local density, signal averages, and geometry into a separate buffer, so mechanics
 can read completed measurements for both particles in each pair. Particle state
-is now 96 bytes, including biomass, ancestry, effort allocation and a regulatory
-genome; perception is 48 bytes per particle, including local contact conductance.
+is now 112 bytes, including biomass, ancestry, effort allocation, regulatory DNA
+and feeding diagnostics; perception is 48 bytes per particle, including local contact conductance.
 Energy-enabled models also reset/replenish a food field, accumulate integer demand,
 and allocate food in three separate compute passes before development.
 Ecosystem also inserts a conservative transport pass after perception and before
 food allocation; it reuses the same spatial index because positions do not change.
 Normal rendering reads particle state directly; hover inspection uses occasional
-asynchronous readback. Food cells are 32 bytes each. Ecosystem runs four additional
+asynchronous readback. Resource cells are 48 bytes each. Ecosystem adds a separate
+plant growth/spread pass with two field buffers, then four additional
 GPU lifecycle passes to recycle deaths and compact survivors/newborns into a
 capacity-limited buffer. No per-tick population download is required.
 
@@ -249,6 +261,7 @@ within tolerance; long-term comparisons should use statistical measurements.
 | `src/energy.cpp` | Food allocation, energy reserves, paid activity |
 | `src/ecology.cpp` | Genome traits, growth, lifecycle reference and contact diagnostics |
 | `src/development.cpp` | Local effort regulation and contact conductance |
+| `src/plant_experiments.*` | Controlled native plant, foraging and body-expansion experiments |
 | `src/inspection.*` | Periodic connected components and hover statistics |
 | `src/gpu.*` | SDL GPU resources, passes, rendering and readback |
 | `src/main.cpp` | Commands, fixed-step loop and camera controls |

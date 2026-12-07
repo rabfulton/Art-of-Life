@@ -8,14 +8,25 @@
 [[vk::binding(0, 2)]] cbuffer Sim : register(b0, space2) { SIM_UNIFORMS };
 float foodAt(int2 cell) {
     cell=(cell+int2(64,40))%int2(64,40);
-    return resources[cell.x+cell.y*64].fuel/feeding.z;
+    ResourceCell c=resources[cell.x+cell.y*64];
+    return habitat.x!=0 ? c.plants/8 : c.fuel/feeding.z;
+}
+float foodSample(float2 position) {
+    position-=floor(position/world.xy)*world.xy;
+    float2 grid=position/16-.5;
+    int2 cell=int2(floor(grid)); float2 t=frac(grid);
+    return lerp(lerp(foodAt(cell),foodAt(cell+int2(1,0)),t.x),
+        lerp(foodAt(cell+int2(0,1)),foodAt(cell+int2(1,1)),t.x),t.y);
 }
 float3 sampleFood(float2 position) {
     float2 grid=position/world.xy*float2(64,40)-.5;
     int2 cell=int2(floor(grid));
     float2 t=frac(grid);
     float a=foodAt(cell),b=foodAt(cell+int2(1,0)),c=foodAt(cell+int2(0,1)),d=foodAt(cell+int2(1,1));
-    return float3(lerp(lerp(a,b,t.x),lerp(c,d,t.x),t.y),lerp(b-a,d-c,t.y),lerp(c-a,d-b,t.x));
+    float3 result=float3(lerp(lerp(a,b,t.x),lerp(c,d,t.x),t.y),lerp(b-a,d-c,t.y),lerp(c-a,d-b,t.x));
+    if (habitat.x!=0) result.yz=float2(foodSample(position+float2(48,0))-foodSample(position-float2(48,0)),
+        foodSample(position+float2(0,48))-foodSample(position-float2(0,48)));
+    return result;
 }
 [numthreads(128, 1, 1)]
 void main(uint3 tid : SV_DispatchThreadID) {
@@ -42,7 +53,7 @@ void main(uint3 tid : SV_DispatchThreadID) {
                     if (d2 >= 1e-8 && d2 < world.z * world.z) {
                         float dist = sqrt(d2);
                         float r = dist / world.z;
-                        const float beta = 0.22;
+                        float beta=.22*(habitat.x!=0 ? sqrt((p.life.x+q.life.x)*.5) : 1);
                         float active=feeding.y!=0 ? (p.polarity.w+q.polarity.w)*.5 : 1;
                         float a=(p.state.x+q.state.x)*.5;
                         float scale=1-behavior.x*(p.tension+q.tension)*.5;
@@ -76,8 +87,10 @@ void main(uint3 tid : SV_DispatchThreadID) {
         }
     }
     float work=1;
+    p.feedingStats=0;
     if (feeding.y!=0) {
         float uptake=energyDemand(p,energetics.x,world.w,ecology,differentiated)/65536.0*resources[resourceIndex(p.motion.xy)].allocation;
+        p.feedingStats.x=uptake/world.w;
         float available=min(1.0,p.polarity.z+uptake);
         float maintenance=energetics.y*world.w*(ecology ? p.life.x*(.6+1.3*gp.z) : 1);
         float paidMaintenance=min(available,maintenance); available-=paidMaintenance;
@@ -107,8 +120,18 @@ void main(uint3 tid : SV_DispatchThreadID) {
         p.state.w=s.chemical.x;
         float anisotropy=ecology ? .05+.95*gp.x : mechanics.z;
         float edge=max(0.0,1-anisotropy)*p.state.z*(behavior.z!=0 ? .15 : 1);
-        float2 polarity=p.polarity.xy+world.w*work*mechanics.w*(s.geometry.zw-p.polarity.xy+edge*s.geometry.xy/max(length(s.geometry.xy),1e-5)+behavior.y*food.yz);
+        float gradient=length(food.yz);
+        float seeking=habitat.x!=0 ? 0 : 1;
+        float2 polarity=p.polarity.xy+world.w*work*mechanics.w*(s.geometry.zw-p.polarity.xy+edge*s.geometry.xy/max(length(s.geometry.xy),1e-5)+behavior.y*seeking*food.yz);
         if (length(polarity)>1e-5) p.polarity.xy=normalize(polarity);
+        if (habitat.x!=0 && gradient>1e-6) {
+            float angle=atan2(p.polarity.x*food.z-p.polarity.y*food.y,dot(p.polarity.xy,food.yz));
+            float limit=world.w*work*behavior.y*(.25+1.75*(1-p.polarity.z))*gradient/sqrt(gradient*gradient+.01);
+            float turn=clamp(angle,-limit,limit),c=cos(turn),s=sin(turn);
+            p.polarity.xy=float2(c*p.polarity.x-s*p.polarity.y,s*p.polarity.x+c*p.polarity.y);
+        }
+        p.feedingStats.z=food.x;
+        p.feedingStats.w=gradient>1e-6 ? clamp(dot(p.polarity.xy,food.yz)/gradient,-1.0,1.0) : 0;
         force+=work*regulation.z*(ecology ? .1+2*gp.y : 1)*movementEffort*p.state.x*p.polarity.xy;
         if (differentiated) {
             float4 rg=traits(p.regulatoryGenome);
@@ -119,8 +142,9 @@ void main(uint3 tid : SV_DispatchThreadID) {
         }
     }
     if (ecology) {
-        float growth=min(max(0.0,2-p.life.x),min(lifecycle.x*world.w*work,max(0.0,p.polarity.z-.3)));
+        float growth=min(max(0.0,2-p.life.x),min(lifecycle.x*world.w*work,max(0.0,p.polarity.z-habitat.w)));
         p.life.x+=growth; p.polarity.z=max(0.0,p.polarity.z-growth);
+        p.feedingStats.y=growth/world.w;
         p.life.y=p.polarity.z<.015 && work<.2 ? p.life.y+world.w : max(0.0,p.life.y-2*world.w);
     }
     float2 velocity = (p.motion.zw + force * dynamics.x * world.w) * dynamics.y;

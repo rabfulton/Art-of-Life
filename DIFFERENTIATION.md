@@ -1,5 +1,9 @@
 # Functional differentiation milestone
 
+This records the 0.5 checkpoint and its measurements. Version 0.6 adds growing
+plants and physical foraging/growth changes; see
+[PLANTS_AND_FORAGING.md](PLANTS_AND_FORAGING.md) for the current food model.
+
 The pre-milestone version is preserved on GitHub at commit
 `ae88cf409473f31d599d62b03020255bf8101e36`.
 

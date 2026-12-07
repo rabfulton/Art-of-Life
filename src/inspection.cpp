@@ -43,9 +43,15 @@ void Inspection::update(std::vector<Particle> particles, std::uint64_t tick, flo
         }
     }
     std::vector<BodyStats> bodies(particles.size());
+    struct Geometry { float originX{},originY{}; double x{},y{},r2{}; };
+    std::vector<Geometry> geometry(particles.size());
     for (unsigned i=0;i<particles.size();++i) {
         const auto& p=particles[i]; const auto root=find(i); parent[i]=root;
         auto& b=bodies[root];
+        auto& g=geometry[root];
+        if (!b.patches) { g.originX=p.x; g.originY=p.y; }
+        const double dx=displacement(p.x-g.originX,WorldWidth),dy=displacement(p.y-g.originY,WorldHeight);
+        g.x+=dx*p.biomass; g.y+=dy*p.biomass; g.r2+=(dx*dx+dy*dy)*p.biomass;
         b.id=b.patches ? std::min(b.id,p.id) : p.id;
         ++b.patches; b.boundary+=p.membrane>.7f;
         b.totalEnergy+=p.energy; b.minEnergy=std::min(b.minEnergy,p.energy); b.maxEnergy=std::max(b.maxEnergy,p.energy);
@@ -55,12 +61,16 @@ void Inspection::update(std::vector<Particle> particles, std::uint64_t tick, flo
         b.feeding+=p.feeding; b.movement+=p.movement;
         b.feedingVariance+=p.feeding*p.feeding; b.movementVariance+=p.movement*p.movement;
         b.meanAbsFlux+=std::abs(p.energyFlux);
+        b.intake+=p.intake; b.growth+=p.growth; b.food+=p.food;
     }
-    for (auto& b : bodies) if (b.patches) {
+    for (unsigned i=0;i<bodies.size();++i) if (auto& b=bodies[i]; b.patches) {
         b.activity/=b.patches; b.speed/=b.patches; b.density/=b.patches; b.activator/=b.patches; b.inhibitor/=b.patches;
         b.feeding/=b.patches; b.movement/=b.patches; b.meanAbsFlux/=b.patches;
         b.feedingVariance=std::max(0.0f,b.feedingVariance/b.patches-b.feeding*b.feeding);
         b.movementVariance=std::max(0.0f,b.movementVariance/b.patches-b.movement*b.movement);
+        const auto& g=geometry[i];
+        b.radius=static_cast<float>(std::sqrt(std::max(0.0,g.r2/b.biomass-(g.x*g.x+g.y*g.y)/(b.biomass*b.biomass))));
+        b.food/=b.patches;
     }
     particles_=std::move(particles); roots_=std::move(parent); bodies_=std::move(bodies); tick_=tick;
     heads_=std::move(heads); next_=std::move(next); nx_=nx; ny_=ny;

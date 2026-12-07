@@ -3,7 +3,7 @@
 Protocells/Filaments remain controlled fixed-population environments. The new
 default Ecosystem adds growth, turnover and heredity; see
 [ECOSYSTEM.md](ECOSYSTEM.md) and [DIFFERENTIATION.md](DIFFERENTIATION.md).
-Its current particle stride is 96 bytes; references
+Its current particle stride is 112 bytes; references
 to 64-byte particles below describe the earlier active-tissue milestone.
 
 Protocells and Filaments now use local activation/recovery, paid contractile

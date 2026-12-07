@@ -5,6 +5,7 @@
 [[vk::binding(0, 3)]] cbuffer Display : register(b0, space3) {
     float4 image; // width, height, view mode, dark background
     float4 camera; // centre XY, visible width/height
+    float4 habitat; // vegetation model, backdrop visible, plant capacity, nutrient capacity
 };
 float total(float4 value) { return dot(value,float4(1,1,1,1)); }
 float3 palette(float4 d) {
@@ -41,7 +42,7 @@ float3 volume(float3 pigment,float t,float3 background,bool slide) {
 float2 nutrientAt(int2 cell) {
     cell=(cell+int2(64,40))%int2(64,40);
     ResourceCell c=resources[cell.x+cell.y*64];
-    return float2(c.fuel/2,c.detritus);
+    return float2(habitat.x>.5 ? c.plants/habitat.z : c.fuel/habitat.w,c.detritus);
 }
 float2 nutrientField(float2 worldPos) {
     worldPos-=floor(worldPos/float2(1024,640))*float2(1024,640);
@@ -50,11 +51,42 @@ float2 nutrientField(float2 worldPos) {
     return lerp(lerp(nutrientAt(cell),nutrientAt(cell+int2(1,0)),f.x),
                 lerp(nutrientAt(cell+int2(0,1)),nutrientAt(cell+int2(1,1)),f.x),f.y);
 }
+float3 plantBackground(float2 uv,float3 background,bool slide) {
+    float2 worldPos=camera.xy+(uv-.5)*camera.zw;
+    worldPos-=floor(worldPos/float2(1024,640))*float2(1024,640);
+    float p=saturate(nutrientField(worldPos).x);
+    // Stable visual granules sample the biomass field; their area scales with
+    // edible concentration. They are not independent simulated plant particles.
+    float2 grid=worldPos/4;
+    int2 base=int2(floor(grid));
+    int2 step=int2(frac(grid).x<.5 ? -1 : 1,frac(grid).y<.5 ? -1 : 1);
+    float3 colour=0; float weight=0,transmission=1;
+    // Full-cell jitter removes visible rows. A radius below half a sample cell
+    // needs only these four candidates, including granules crossing cell seams.
+    [unroll] for (int y=0;y<2;++y) [unroll] for (int x=0;x<2;++x) {
+        int2 c=base+int2(x,y)*step,wrapped=(c+int2(256,160))%int2(256,160);
+        uint h=hash(uint(wrapped.x+wrapped.y*256)+0x3c6ef372u),h2=hash(h);
+        float2 centre=float2(c)+.02+.96*float2(h&65535,h>>16)/65535;
+        float radius=(.22+.08*(h2&255)/255.0)*sqrt(p);
+        float2 local=(grid-centre)/max(radius,1e-5);
+        float r=length(local),aa=max(camera.z/image.x/(4*max(radius,1e-5)),.02);
+        float cover=(1-smoothstep(1-aa*.5,1+aa*.5,r))*saturate(3.14159265/(aa*aa));
+        float z=sqrt(max(0.0,1-r*r)),core=1-smoothstep(.55,.95,r);
+        float alpha=cover*(.75+.20*core);
+        float3 pigment=lerp(float3(.12,.52,.16),float3(.40,.80,.24),((h2>>8)&255)/255.0);
+        float light=.55+.45*saturate(dot(float3(local.x,-local.y,z),normalize(float3(-.4,.55,.8))));
+        float3 material=slide ? background*exp(-float3(.65,.18,.8)*(.35+.55*z)) : pigment*light;
+        colour+=material*alpha; weight+=alpha; transmission*=1-alpha;
+    }
+    return lerp(background,colour/max(weight,1e-8),1-transmission);
+}
 float4 main(float4 position : SV_Position,float2 uv : TEXCOORD0) : SV_Target0 {
     float4 d=density.Sample(linearSampler,uv);
     float t=total(d);
     bool dark=image.w>.5;
     float3 bg=dark ? float3(0,0,0) : float3(.022,.037,.052);
+    bool backdrop=habitat.x>.5 && habitat.y>.5;
+    if (backdrop && image.z>.5 && (image.z<1.5 || (image.z>2.5 && image.z<4.5) || image.z>5.5)) bg=plantBackground(uv,bg,false);
     float3 color;
     if (image.z>5.5) {
         float3 roles=d.xyz/max(d.w,.0001);
@@ -64,7 +96,7 @@ float4 main(float4 position : SV_Position,float2 uv : TEXCOORD0) : SV_Target0 {
         float2 worldPos=camera.xy+(uv-.5)*camera.zw;
         float2 nutrients=nutrientField(worldPos);
         float food=saturate(nutrients.x),debris=1-exp(-nutrients.y*.3);
-        float3 field=float3(.008,.014,.025)+food*float3(.018,.17,.14)+debris*float3(.27,.12,.035);
+        float3 field=float3(.008,.014,.025)+food*(habitat.x>.5 ? float3(.08,.34,.12) : float3(.018,.17,.14))+debris*float3(.27,.12,.035);
         color=volume(palette(d),t,field,false);
     } else if (image.z>3.5) {
         float energy=d.x/max(d.w,.0001);
@@ -87,6 +119,7 @@ float4 main(float4 position : SV_Position,float2 uv : TEXCOORD0) : SV_Target0 {
         color=lerp(bg,lerp(palette(d),float3(.88,.96,1),core*.28),opacity);
     } else {
         if (!dark) bg=float3(.96,.95,.925)*(1-.06*dot(uv-.5,uv-.5));
+        if (backdrop) bg=plantBackground(uv,bg,!dark);
         float3 pigment=lerp(palette(d),float3(.65,.48,.90),.08);
         color=volume(pigment,t,bg,!dark);
     }

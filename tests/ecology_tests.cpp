@@ -33,11 +33,14 @@ int main() {
         state.front().biomass=1.9f; state.front().energy=.8f; state.front().id=42;
         state.front().x=WorldWidth-.01f; state.front().polarityX=1; state.front().polarityY=0;
         state.front().genome=packGenome(.5f,.5f,.5f,.5f);
+        state.front().intake=.2f; state.front().growth=.1f; state.front().energyFlux=.05f;
         auto parent=state.front(); EcologyStats stats; stats.nextId=43;
         ecologyStep(state,params,field,stats,2);
         require(state.size()==2 && stats.births==1 && stats.alive==2,"funded division failed");
         require(state[0].biomass==state[1].biomass && std::abs(state[0].biomass+state[1].biomass-1.9f)<1e-6,"division created or lost biomass");
         require(std::abs(state[0].energy+state[1].energy-(.8f-.04f))<1e-6,"division did not pay its cost");
+        require(state[0].intake+state[1].intake==.2f && state[0].growth+state[1].growth==.1f &&
+            state[0].energyFlux+state[1].energyFlux==.05f,"division duplicated this tick's feeding/growth/transport diagnostics");
         require(state[1].parentId==42 && state[1].generation==1 && state[1].id==43 && state[1].genome==parent.genome,"inheritance or ancestry is incorrect");
         require(state[1].regulatoryGenome==parent.regulatoryGenome && state[1].feeding==parent.feeding &&
             state[1].movement==parent.movement,"division lost the inherited regulator or developed effort state");

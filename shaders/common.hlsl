@@ -11,11 +11,13 @@ struct Particle {
     float2 allocation; // feeding, movement; support is the remaining effort
     float energyFlux; // signed reserve transfer per simulated second
     uint regulatoryGenome;
+    float4 feedingStats; // uptake/s, growth/s, sampled edible concentration, alignment to food
 };
 
 struct ResourceCell {
     float fuel; float allocation; uint demand; float supply;
     float detritus; uint recycled; float injected; uint recycledFine;
+    float plants; float grazed; float produced; float reserved;
 };
 struct EcologyStats {
     uint alive, parents, candidates, emitted;
@@ -69,7 +71,8 @@ struct Perception {
     float4 behavior; /* contraction, chemotaxis, activation/recovery enabled, ecology */ \
     float4 lifecycle; /* growth, starvation delay, mutation probability, recycle yield */ \
     float4 recycling; /* decay, mineralization, reserved, reserved */ \
-    float4 development; /* differentiation enabled, energy sharing rate, role response, reserved */
+    float4 development; /* differentiation enabled, energy sharing rate, role response, reserved */ \
+    float4 habitat; /* vegetation enabled, plant growth, plant spread, consumer retained reserve */
 
 float2 periodicDelta(float2 d, float2 extent) {
     return d - floor(d / extent + 0.5) * extent;

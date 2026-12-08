@@ -10,7 +10,7 @@ RegulatoryTraits regulatoryTraits(std::uint32_t genome) {
 float supportEffort(const Particle& p) { return std::max(0.0f,1-p.feeding-p.movement); }
 
 float transportWeight(const Particle& p,const Particle& q,const Parameters& params) {
-    if (p.species!=q.species) return 0;
+    if (p.species!=q.species || (params.propagules && (p.organism==NoCell || p.organism!=q.organism))) return 0;
     const float dx=displacement(q.x-p.x,WorldWidth),dy=displacement(q.y-p.y,WorldHeight);
     const float r=std::hypot(dx,dy)/(params.radius*.35f);
     if (r>=1) return 0;

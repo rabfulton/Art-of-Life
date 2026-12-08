@@ -49,7 +49,7 @@ def reflect(path):
         if category == "uniform":
             offsets = sorted((member, value[0]) for (ty, member, dec), value in members.items()
                              if ty == pointee and dec == 35)
-            expected = [0, 16, 32, 48, 112, 128, 144, 160, 176, 192, 208, 224, 240, 256, 272] if path.name.endswith("comp.spv") else [0, 16, 32] if path.name=="composite.frag.spv" else [0, 16]
+            expected = [0, 16, 32, 48, 112, 128, 144, 160, 176, 192, 208, 224, 240, 256, 272, 288] if path.name.endswith("comp.spv") else [0, 16, 32] if path.name=="composite.frag.spv" else [0, 16]
             assert [offset for _, offset in offsets] == expected, f"{path.name}: uniform row offsets {offsets}"
     return bindings, decorations
 
@@ -87,7 +87,7 @@ for name, expected in EXPECTED.items():
         assert any(deco.get(6)==(16,) for deco in decorations.values()), f"{name}: social cell stride must be 16"
     if name in ("index.comp", "perceive.comp", "neural.comp", "transport.comp", "simulate.comp", "particles.vert"):
         strides = {deco[6][0] for deco in decorations.values() if 6 in deco}
-        assert 288 in strides, f"{name}: particle stride must match sizeof(Particle) == 288"
+        assert 320 in strides, f"{name}: particle stride must match sizeof(Particle) == 320"
         if name in ("perceive.comp", "transport.comp", "simulate.comp"):
             assert 48 in strides, f"{name}: perception stride must be 48"
     if name=="neural.comp":

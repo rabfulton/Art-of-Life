@@ -42,14 +42,17 @@ struct alignas(16) Particle {
     std::array<float,4> neuralMemory{},neuralActions{},neuralRoles{};
     std::uint32_t controller=NoCell,neuralTicks=0;
     float neuralPaid=0,neuralPadding=0;
+    std::uint32_t organism=NoCell,organismParent=NoCell,organismGeneration=0,germline=0;
+    float organismAge=0,budClock=0,lifePadding0=0,lifePadding1=0;
 };
-static_assert(sizeof(Particle) == 288);
+static_assert(sizeof(Particle) == 320);
 static_assert(offsetof(Particle,tension)==24 && offsetof(Particle,activator)==32 && offsetof(Particle,polarityX)==48);
 static_assert(offsetof(Particle,feeding)==80 && offsetof(Particle,regulatoryGenome)==92);
 static_assert(offsetof(Particle,intake)==96);
 static_assert(offsetof(Particle,bonds)==112 && offsetof(Particle,bondLengths)==144 && offsetof(Particle,bondAngles)==176);
 static_assert(offsetof(Particle,bondFrame)==208);
 static_assert(offsetof(Particle,neuralMemory)==224 && offsetof(Particle,controller)==272);
+static_assert(offsetof(Particle,organism)==288 && offsetof(Particle,organismAge)==304);
 
 struct alignas(16) Perception {
     float density{}, activator{}, inhibitor{}, weight{};
@@ -86,6 +89,8 @@ struct Parameters {
     bool neural=false,blindController=false,noNeuralMemory=false,noNeuralActuation=false;
     float neuralCost=.002f;
     std::shared_ptr<const ControllerLibrary> controllers;
+    bool propagules=false,budding=true;
+    float budPeriod=45;
 };
 
 constexpr unsigned ResourceWidth = 64, ResourceHeight = 40, ResourceCount = ResourceWidth * ResourceHeight;
@@ -121,7 +126,7 @@ std::uint32_t packGenome(float elongation,float motility,float metabolism,float 
 struct alignas(16) EcologyStats {
     std::uint32_t alive{}, parents{}, candidates{}, emitted{};
     std::uint32_t nextId{}, births{}, deaths{}, mutations{};
-    std::uint32_t capacityHits{}, tick{}, reserved0{}, reserved1{};
+    std::uint32_t capacityHits{}, tick{}, propagules{}, reserved1{};
     std::array<std::uint32_t,4> lineages{};
 };
 static_assert(sizeof(EcologyStats)==64);
@@ -148,7 +153,10 @@ enum class Preset { Membranes, Pursuit, Symbiosis, Protocells, Filaments, Ecosys
 std::string_view presetName(Preset preset);
 Parameters parametersFor(Preset preset);
 std::vector<Particle> seedParticles(std::uint32_t count, std::uint32_t seed, bool bodies = false);
-std::vector<Particle> seedTissue(std::uint32_t count,std::uint32_t seed);
+std::vector<Particle> seedTissue(std::uint32_t count,std::uint32_t seed,unsigned founderSize=128);
+constexpr float BudCost=.12f;
+bool readyToBud(const Particle& cell,const Parameters& params);
+void releasePropagule(Particle& parent,Particle& child);
 void connectCells(Particle& a,Particle& b);
 unsigned bondDegree(const Particle& p);
 float growthHeading(const Particle& p,bool neural=false);

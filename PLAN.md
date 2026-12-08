@@ -10,7 +10,7 @@ rendering are implemented. See [ENERGY_AND_INSPECTION.md](ENERGY_AND_INSPECTION.
 Food-funded growth, local patch reproduction, starvation, recycling and inherited
 four-trait genomes with mutation are now implemented in the Ecosystem environment.
 See [ECOSYSTEM.md](ECOSYSTEM.md). Permeability barriers and
-explicit whole-organism replication remain future work. CPU
+replication of adult body plans remain future work. CPU
 reference, shader layouts, Vulkan compute, and offscreen views are validated on
 the native NVIDIA RTX 3060 Ti (driver 615.71.09).
 Use real hardware for GPU development; software Vulkan is an optional CI check.
@@ -35,9 +35,13 @@ cell-local memory and an offline GPU genetic search are now implemented;
 [NEURAL_CONTROLLERS.md](NEURAL_CONTROLLERS.md) records evolved food navigation and
 sensing/memory/actuation controls. The first task shows a sensing advantage,
 without a memory advantage or evolved anatomy. Next research milestones include
-funded body-level propagules and program inheritance, temporal and developmental
-fitness tasks, held-out adaptive-advantage experiments,
+developmental fitness tasks, held-out adaptive-advantage experiments,
 predation/other resource strategies, checkpoints and specimen discovery tools.
+Funded single-cell propagules and faithful program/DNA inheritance now connect
+local growth to multigeneration developmental lineages; see
+[DEVELOPMENTAL_LIFE_CYCLES.md](DEVELOPMENTAL_LIFE_CYCLES.md). One constructed
+germline cell per lineage controls budding. Selecting successful multicellular
+offspring, rather than navigation alone, is the next evolutionary experiment.
 
 ## Purpose
 

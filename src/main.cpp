@@ -4,6 +4,7 @@
 #include "social_experiments.hpp"
 #include "structure_experiments.hpp"
 #include "controller_lab.hpp"
+#include "propagule_experiments.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -32,6 +33,9 @@ struct Options {
     std::string dump;
     std::string trace,evolvePrefix;
     unsigned generations=12,population=24;
+    bool propagules=false,noBudding=false,propaguleTest=false;
+    std::optional<unsigned> founderSize;
+    std::optional<float> budPeriod;
     bool neural=false,noNeural=false,blindController=false,noNeuralMemory=false,noNeuralActuation=false,neuralTest=false;
     std::shared_ptr<const al::ControllerLibrary> controllers;
     bool noSignals=false, noPolarity=false, wound=false;
@@ -82,6 +86,11 @@ Options parse(int argc, char** argv) {
         else if (arg=="--self-test-plants") options.plantTest=options.headless=true;
         else if (arg=="--self-test-structure") options.structureTest=options.headless=true;
         else if (arg=="--neural") { options.neural=true; options.preset=al::Preset::Tissue; }
+        else if (arg=="--propagules") { options.propagules=true; options.neural=true; options.preset=al::Preset::Tissue; }
+        else if (arg=="--no-budding") options.noBudding=true;
+        else if (arg=="--bud-period") options.budPeriod=realNumber(value(),5,300,"bud period");
+        else if (arg=="--founder-size") { auto n=number(value(),128,"founder size"); if (!n) throw std::invalid_argument("founder size must be positive"); options.founderSize=n; }
+        else if (arg=="--self-test-propagules") options.propaguleTest=options.headless=true;
         else if (arg=="--no-neural") options.noNeural=true;
         else if (arg=="--blind-controller") options.blindController=true;
         else if (arg=="--no-neural-memory") options.noNeuralMemory=true;
@@ -183,7 +192,7 @@ Options parse(int argc, char** argv) {
 }
 
 void help() {
-    std::cout<<"Artificial Life Lab 0.9 - recurrent controllers and evolutionary search\n\n"
+    std::cout<<"Artificial Life Lab 0.10 - inherited developmental life cycles\n\n"
         "Usage: artlife [--particles N] [--seed N] [--preset NAME] [--paused] [--debug-gpu]\n"
         "       artlife --headless [--ticks N] [--capture image.bmp] [--view NAME] [options]\n"
         "       artlife --self-test\n\n"
@@ -201,6 +210,7 @@ void help() {
         "Development: --no-differentiation fixes neutral effort; --no-sharing disables local energy exchange.\n"
         "Structure: --preset tissue, --no-bonds, --plant-refuge 0..2 (Tissue 0.4), --self-test-structure.\n"
         "Neural: --neural, --controller FILE (repeatable), --no-neural, --blind-controller, --no-neural-memory, --no-controller-actuation.\n"
+        "Life cycles: --propagules (Tissue), --no-budding, --bud-period 5..300, --founder-size 1..128. O toggles budding.\n"
         "Evolution: --evolve PREFIX --generations 1..128 --population 4..64. --self-test-neural compares GPU/CPU controllers.\n"
         "Plants: --plant-growth 0..4, --plant-spread 0..2, --no-plant-growth, --no-plant-spread, --hide-plants.\n"
         "Pursuit: --pursuit 0..4 (Ecosystem default 1.8), --no-pursuit. Plant defaults: growth 0.08, spread 0.02.\n"
@@ -238,6 +248,8 @@ al::Parameters configured(const Options& options, al::Preset preset) {
     if (options.noPlantSpread) params.plantSpread=0;
     if (options.noBonds) params.bondStrength=params.bendStrength=0;
     if (params.structure) {
+        params.propagules=options.propagules; params.budding=!options.noBudding;
+        if (options.budPeriod) params.budPeriod=*options.budPeriod;
         if (options.controllers) params.controllers=options.controllers;
         params.neural=options.neural && !options.noNeural;
         params.blindController=options.blindController; params.noNeuralMemory=options.noNeuralMemory;
@@ -248,10 +260,10 @@ al::Parameters configured(const Options& options, al::Preset preset) {
 }
 
 std::vector<al::Particle> initialState(const Options& options, const al::Parameters& params) {
-    auto state=params.structure ? al::seedTissue(options.count,options.seed) : params.ecology ? al::seedEcosystem(options.count,options.seed) : al::seedParticles(options.count,options.seed,params.morphogenesis);
+    auto state=params.structure ? al::seedTissue(options.count,options.seed,options.founderSize.value_or(params.propagules ? 8u : 128u)) : params.ecology ? al::seedEcosystem(options.count,options.seed) : al::seedParticles(options.count,options.seed,params.morphogenesis);
     for (auto& p : state) {
         p.energy=options.initialEnergy;
-        if (params.controllers) p.controller=(p.id/128)%params.controllers->size();
+        if (params.controllers) p.controller=(p.id/options.founderSize.value_or(params.propagules ? 8u : 128u))%params.controllers->size();
     }
     if (params.vegetation) {
         const auto environment=al::seedResources(true,options.seed);
@@ -612,12 +624,22 @@ void traceSample(std::ostream& out, al::Gpu& gpu, unsigned tick, const al::Param
        <<','<<feeding/n<<','<<movement/n<<','<<(particles.empty() ? 0 : std::max(0.0,1-feeding/n-movement/n))<<','<<withinBodyVariation/n
        <<','<<edgeFeeding/std::max(1u,edgeCount)<<','<<coreFeeding/std::max(1u,coreCount)
        <<','<<flux/n<<','<<regulatoryGenotypes.size()<<','<<plantMass<<','<<production<<','<<grazed
-       <<','<<intake/n<<','<<growth/n<<','<<growing<<','<<alignment/n<<','<<bodyRadius/n<<','<<connections<<','<<branches<<','<<bondStrain/n<<','<<neuralCells<<','<<neuralPaid/n<<','<<std::sqrt(neuralMemory/(4*n))<<'\n';
+       <<','<<intake/n<<','<<growth/n<<','<<growing<<','<<alignment/n<<','<<bodyRadius/n<<','<<connections<<','<<branches<<','<<bondStrain/n<<','<<neuralCells<<','<<neuralPaid/n<<','<<std::sqrt(neuralMemory/(4*n));
+    std::unordered_map<unsigned,unsigned> organisms; unsigned fertile=0,organismGeneration=0,developedOffspring=0,largestOrganism=0;
+    for (const auto& p:particles) if (p.organism!=NoCell) {
+        ++organisms[p.organism]; fertile+=p.germline; organismGeneration=std::max(organismGeneration,p.organismGeneration);
+    }
+    for (const auto& [id,count]:organisms) largestOrganism=std::max(largestOrganism,count);
+    std::unordered_set<unsigned> offspring;
+    for (const auto& p:particles) if (p.organismGeneration && organisms[p.organism]>=4) offspring.insert(p.organism);
+    developedOffspring=static_cast<unsigned>(offspring.size());
+    out<<','<<ecology.propagules<<','<<organisms.size()<<','<<fertile<<','<<organismGeneration<<','<<largestOrganism<<','<<developedOffspring<<'\n';
     previous=particles; previousTick=tick;
 }
 
 int headless(al::Gpu& gpu, const Options& options) {
     using namespace al;
+    if (options.propaguleTest) return propaguleExperiments(gpu,options.capture);
     if (!options.evolvePrefix.empty()) return evolveControllers(gpu,options.evolvePrefix,options.generations,options.population,options.seed);
     if (options.neuralTest) return neuralExperiments(gpu);
     if (options.selfTest) return selfTest(gpu);
@@ -636,7 +658,7 @@ int headless(al::Gpu& gpu, const Options& options) {
     if (!options.trace.empty()) {
         trace.open(options.trace);
         if (!trace) throw std::runtime_error("failed to open trace CSV");
-        trace<<"tick,seconds,feed_rate,mean_speed,activator,inhibitor,energy,activity,field_fuel,seed_translation_speed,seed_deformation_speed,seed_radius,seed_aspect,body_count,largest_body,population,biomass,births,deaths,mutations,genotypes,max_generation,detritus,injected,lineage_1,lineage_2,lineage_3,lineage_4,cross_family_contacts,feeding_effort,movement_effort,support_effort,within_body_variation,edge_feeding,core_feeding,mean_abs_flux,regulatory_genotypes,field_plants,plant_production,grazed,mean_intake,mean_growth,growing_patches,foraging_alignment,body_radius,bond_edges,branch_points,mean_bond_strain,neural_cells,neural_paid,neural_memory\n"<<std::setprecision(9);
+        trace<<"tick,seconds,feed_rate,mean_speed,activator,inhibitor,energy,activity,field_fuel,seed_translation_speed,seed_deformation_speed,seed_radius,seed_aspect,body_count,largest_body,population,biomass,births,deaths,mutations,genotypes,max_generation,detritus,injected,lineage_1,lineage_2,lineage_3,lineage_4,cross_family_contacts,feeding_effort,movement_effort,support_effort,within_body_variation,edge_feeding,core_feeding,mean_abs_flux,regulatory_genotypes,field_plants,plant_production,grazed,mean_intake,mean_growth,growing_patches,foraging_alignment,body_radius,bond_edges,branch_points,mean_bond_strain,neural_cells,neural_paid,neural_memory,propagules,organism_lineages,fertile_cells,max_organism_generation,largest_organism,developed_offspring\n"<<std::setprecision(9);
         traceSample(trace,gpu,0,params,lastSample,lastSampleTick);
     }
     const auto start=std::chrono::steady_clock::now();
@@ -684,7 +706,7 @@ int headless(al::Gpu& gpu, const Options& options) {
         const auto s=gpu.readEcologyStats();
         unsigned families=0; for (const auto n : s.lineages) families+=n;
         if (s.alive!=state.size() || s.alive>capacity || families!=s.alive) throw std::runtime_error("population counters disagree with live particles");
-        std::cout<<"population="<<s.alive<<" capacity="<<capacity<<" births="<<s.births<<" deaths="<<s.deaths<<" mutations="<<s.mutations<<'\n';
+        std::cout<<"population="<<s.alive<<" capacity="<<capacity<<" births="<<s.births<<" deaths="<<s.deaths<<" mutations="<<s.mutations<<" propagules="<<s.propagules<<'\n';
         double plantMass=0,production=0,grazed=0,biomass=0,growth=0;
         for (const auto& c:gpu.readResources()) { plantMass+=c.plants; production+=c.produced; grazed+=c.grazed; }
         for (const auto& p:state) { biomass+=p.biomass; growth+=p.growth; }
@@ -696,12 +718,12 @@ int headless(al::Gpu& gpu, const Options& options) {
         for (unsigned i=0;i<BondSlots;++i) csv<<",bond_"<<i<<",rest_"<<i<<",angle_"<<i;
         csv<<",controller,neural_active,neural_tick,neural_paid";
         for (unsigned i=0;i<4;++i) csv<<",memory_"<<i<<",action_"<<i<<",neural_role_"<<i;
-        csv<<'\n'<<std::setprecision(9);
+        csv<<",organism_id,organism_parent,organism_generation,germline,organism_age,bud_clock\n"<<std::setprecision(9);
         for (const auto& p : state) { csv<<p.id<<','<<p.species<<','<<p.x<<','<<p.y<<','<<p.vx<<','<<p.vy<<','<<p.activator<<','<<p.inhibitor<<','<<p.membrane<<','<<p.density<<','<<p.polarityX<<','<<p.polarityY<<','<<p.energy<<','<<p.activity<<','<<p.tension<<','<<p.biomass<<','<<p.starvation<<','<<p.genome<<','<<p.parentId<<','<<p.generation<<','<<p.feeding<<','<<p.movement<<','<<supportEffort(p)<<','<<p.energyFlux<<','<<p.regulatoryGenome<<','<<p.intake<<','<<p.growth<<','<<p.food<<','<<p.foraging<<','<<p.bondCount<<','<<p.bondStrain<<','<<p.bondFrame;
             for (unsigned i=0;i<BondSlots;++i) csv<<','<<p.bonds[i]<<','<<p.bondLengths[i]<<','<<p.bondAngles[i];
             csv<<','<<p.controller<<','<<neuralActive(p,params)<<','<<p.neuralTicks<<','<<p.neuralPaid;
             for (unsigned i=0;i<4;++i) csv<<','<<p.neuralMemory[i]<<','<<p.neuralActions[i]<<','<<p.neuralRoles[i];
-            csv<<'\n';
+            csv<<','<<p.organism<<','<<p.organismParent<<','<<p.organismGeneration<<','<<p.germline<<','<<p.organismAge<<','<<p.budClock<<'\n';
         }
         csv.close(); if (!csv) throw std::runtime_error("failed to write state CSV");
     }
@@ -803,6 +825,12 @@ int interactive(al::Gpu& gpu, SDL_Window* window, const Options& options) {
         case Action::Energy: state.mode=4; state.infoOpen=false; break;
         case Action::Nutrients: state.mode=5; state.infoOpen=false; break;
         case Action::Roles: state.mode=6; state.infoOpen=false; break;
+        case Action::Budding:
+            if (state.parameters.structure) {
+                if (!state.parameters.propagules) { state.parameters.propagules=true; state.parameters.budding=true; }
+                else state.parameters.budding=!state.parameters.budding;
+            }
+            break;
         case Action::Neural:
             if (state.parameters.structure) state.parameters.neural=!state.parameters.neural;
             break;
@@ -878,6 +906,7 @@ int interactive(al::Gpu& gpu, SDL_Window* window, const Options& options) {
                 case SDLK_7: act(Action::Tissue); break;
                 case SDLK_B: act(Action::Structure); break;
                 case SDLK_U: act(Action::Neural); break;
+                case SDLK_O: act(Action::Budding); break;
                 case SDLK_V: state.mode=(state.mode+1)%7; state.infoOpen=false; break;
                 case SDLK_L: state.mode=6; state.infoOpen=false; break;
                 case SDLK_P: act(Action::Plants); break;

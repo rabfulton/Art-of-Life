@@ -25,6 +25,10 @@ steers Tissue using local sensing. A GPU genetic search selected the included
 forager; weights remain fixed during interactive life. See
 [NEURAL_CONTROLLERS.md](NEURAL_CONTROLLERS.md) for the search, held-out results and
 limits: this demonstrates evolved navigation, with body evolution still ahead.
+Optional **funded propagules** (`--propagules`, **O**) now establish daughter
+developmental lineages that inherit a program, grow tissue and can reproduce
+again. Mutations in this mode occur at budding; somatic tissue copies DNA
+faithfully. See [DEVELOPMENTAL_LIFE_CYCLES.md](DEVELOPMENTAL_LIFE_CYCLES.md).
 The earlier five presets remain available as baselines and controlled experiments.
 See [ECOSYSTEM.md](ECOSYSTEM.md) for the lifecycle, heredity, measurements and limits.
 
@@ -81,6 +85,7 @@ seed so comparisons start from the same particle configuration.
 | 4 / 5 | Active Protocells / Filaments presets |
 | 6 | Growing, reproducing Ecosystem with inherited traits |
 | 7 | Tissue with persistent connections, angular memory and directional division |
+| O / Budding button | Enable/pause funded propagules in Tissue |
 | U / Neural button | Toggle the optional recurrent program in Tissue |
 | B / Memory button | Toggle structural forces in Tissue; R reseeds with the current setting |
 | V | Cycle microscope / particles / density / regulation / energy / nutrients / roles |
@@ -149,6 +154,7 @@ presentation FPS. Units are abstract, not biological measurements.
 ./build/bin/artlife --particles 8192 --seed 123 --preset pursuit
 ./build/bin/artlife --particles 2048 --preset filaments
 ./build/bin/artlife --neural
+./build/bin/artlife --propagules --particles 512 --capacity 8192
 ./build/bin/artlife --controller docs/controllers/forager.aln
 ./build/bin/artlife --preset ecosystem --particles 2048 --view nutrients
 ./build/bin/artlife --view energy
@@ -253,9 +259,9 @@ Each baseline GPU tick has **three separate compute passes**:
 Morphogenesis adds a perception pass between indexing and simulation. It computes
 local density, signal averages, and geometry into a separate buffer, so mechanics
 can read completed measurements for both particles in each pair. Particle state
-is now 288 bytes, including biomass, ancestry, effort allocation, regulatory DNA,
+is now 320 bytes, including biomass, ancestry, effort allocation, regulatory DNA,
 feeding diagnostics, eight stable connections with rest lengths/angles, and
-cell-local recurrent state/action caches; perception is 48 bytes per particle, including local contact conductance.
+cell-local recurrent state/action caches and developmental ancestry/clocks; perception is 48 bytes per particle, including local contact conductance.
 Energy-enabled models also reset/replenish a food field, accumulate integer demand,
 and allocate food in three separate compute passes before development.
 Ecosystem also inserts a conservative transport pass after perception and before
@@ -285,6 +291,7 @@ within tolerance; long-term comparisons should use statistical measurements.
 | `src/energy.cpp` | Food allocation, energy reserves, paid activity |
 | `src/structure.cpp` | Stable connections, elastic shape memory and directional division |
 | `src/neural.cpp` | Recurrent inference, shared programs and checkpoint validation |
+| `src/propagule_experiments.*` | Funded budding, descendant development and reproduction controls |
 | `src/controller_lab.*` | GPU genetic search, diversity archive and held-out trials |
 | `src/social.cpp` | Periodic family sensing and bounded pursuit/evasion signals |
 | `src/ecology.cpp` | Genome traits, growth, lifecycle reference and contact diagnostics |
@@ -321,7 +328,7 @@ state and a microscope capture. Native GPU validation is now covered above.
 Native desktop hover, theme switching, reset/preset changes and resize were also
 exercised. Windows/macOS behaviour remains unvalidated.
 
-The full CTest suite contains 53 checks when Python and SPIR-V Tools are present,
+The full CTest suite contains 56 checks when Python and SPIR-V Tools are present,
 including sustained activity across three seeds per active preset, a contraction
 ablation, feeding interruption/recovery, multi-seed ecological interaction,
 parallel births/deaths, resource budgets, and a common-ancestor mutation control.

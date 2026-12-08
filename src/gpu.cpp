@@ -47,8 +47,9 @@ struct alignas(16) SimUniforms {
     std::array<float,4> habitat;
     std::array<float,4> structural;
     std::array<float,4> controller;
+    std::array<float,4> reproduction;
 };
-static_assert(sizeof(SimUniforms) == 288);
+static_assert(sizeof(SimUniforms) == 304);
 constexpr unsigned UiCapacity = 4 * 1024 * 1024;
 }
 
@@ -291,7 +292,8 @@ void Gpu::encodeTicks(SDL_GPUCommandBuffer* cmd, unsigned ticks, const Parameter
         {params.vegetation ? 1.0f : 0.0f,params.plantGrowth,params.plantSpread,params.growthReserve},
         {params.bondStrength,params.bendStrength,params.bondBreak,params.structure ? static_cast<float>(std::bit_ceil(count_*2u)-1) : -1.0f},
         {params.neural ? 1.0f : 0.0f,params.neuralCost,params.controllers ? static_cast<float>(params.controllers->size()) : 0.0f,
-         static_cast<float>((params.blindController ? 1 : 0)|(params.noNeuralMemory ? 2 : 0)|(params.noNeuralActuation ? 4 : 0))}};
+         static_cast<float>((params.blindController ? 1 : 0)|(params.noNeuralMemory ? 2 : 0)|(params.noNeuralActuation ? 4 : 0))},
+        {params.propagules ? 1.0f : 0.0f,params.budding ? 1.0f : 0.0f,params.budPeriod,BudCost}};
     for (unsigned tick = 0; tick < ticks; ++tick) {
         SDL_PushGPUComputeUniformData(cmd, 0, &uniform, sizeof(uniform));
         SDL_GPUStorageBufferReadWriteBinding headBinding{heads_.get(),false,0,0,0};

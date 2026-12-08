@@ -104,6 +104,24 @@ std::uint64_t crossFamilyContacts(const std::vector<Particle>& particles,float r
 namespace {
 std::uint32_t hash(std::uint32_t x) { x^=x>>16; x*=0x7feb352du; x^=x>>15; x*=0x846ca68bu; return x^(x>>16); }
 }
+bool readyToBud(const Particle& p,const Parameters& params) {
+    return params.propagules && params.budding && params.growthRate>0 && p.germline && p.organism!=NoCell &&
+        p.organismAge>=params.budPeriod && p.budClock>=params.budPeriod && p.biomass>=1.8f && p.energy>=.85f && p.activity>=.8f;
+}
+void releasePropagule(Particle& p,Particle& child) {
+    const float heading=growthHeading(p),dx=4*std::cos(heading),dy=4*std::sin(heading);
+    Particle newborn;
+    newborn.id=child.id; newborn.parentId=p.id; newborn.generation=p.generation+1;
+    newborn.species=p.species; newborn.genome=child.genome; newborn.regulatoryGenome=child.regulatoryGenome;
+    newborn.controller=p.controller; newborn.energy=child.energy; newborn.biomass=child.biomass;
+    newborn.x=wrap(p.x+dx,WorldWidth); newborn.y=wrap(p.y+dy,WorldHeight);
+    newborn.vx=p.vx; newborn.vy=p.vy;
+    newborn.polarityX=std::cos(heading); newborn.polarityY=std::sin(heading);
+    newborn.organism=newborn.id; newborn.organismParent=p.organism;
+    newborn.organismGeneration=p.organismGeneration+1; newborn.germline=1;
+    p.x=wrap(p.x-dx,WorldWidth); p.y=wrap(p.y-dy,WorldHeight); p.budClock=0;
+    child=newborn;
+}
 void ecologyStep(std::vector<Particle>& state,const Parameters& params,ResourceField& resources,
                  EcologyStats& stats,unsigned capacity) {
     if (!params.ecology || capacity<state.size() || capacity>MaxParticles) throw std::invalid_argument("invalid ecological capacity");
@@ -123,9 +141,14 @@ void ecologyStep(std::vector<Particle>& state,const Parameters& params,ResourceF
         }
     }
     std::erase_if(state,[](const auto& p) { return p.biomass<=0; });
+    if (params.propagules) for (auto& p:state) {
+        p.organismAge+=TickDt;
+        if (p.germline) p.budClock=std::min(params.budPeriod,p.budClock+TickDt);
+    }
     const unsigned parents=static_cast<unsigned>(state.size());
     for (unsigned i=0;i<parents;++i) {
-        if (state[i].biomass<1.8f || state[i].energy<.18f || (params.structure && bondDegree(state[i])>=3)) continue;
+        const bool bud=readyToBud(state[i],params);
+        if (!bud && (state[i].biomass<1.8f || state[i].energy<.18f || (params.structure && bondDegree(state[i])>=3))) continue;
         if (state.size()>=capacity || stats.nextId==0xffffffffu) { ++stats.capacityHits; continue; }
         auto& p=state[i];
         Particle child=p;
@@ -133,7 +156,7 @@ void ecologyStep(std::vector<Particle>& state,const Parameters& params,ResourceF
         child.neuralTicks=0; child.neuralPaid=0;
         child.intake=child.growth=child.energyFlux=0; // This tick's work belongs to the pre-division patch.
         const auto h=hash(child.id^p.genome^(stats.tick*0x9e3779b9u));
-        if ((h&65535)/65536.0f<params.mutationRate) {
+        if ((!params.propagules || bud) && (h&65535)/65536.0f<params.mutationRate) {
             const unsigned shift=((h>>16)&3)*8;
             auto& genome=(h&(1u<<18)) ? child.regulatoryGenome : child.genome;
             const int old=(genome>>shift)&255,delta=(h&0x80000000u) ? 12 : -12;
@@ -142,11 +165,13 @@ void ecologyStep(std::vector<Particle>& state,const Parameters& params,ResourceF
             stats.mutations+=child.genome!=p.genome || child.regulatoryGenome!=p.regulatoryGenome;
         }
         p.biomass*=.5f; child.biomass=p.biomass;
-        p.energy=(p.energy-.04f)*.5f; child.energy=p.energy;
+        p.energy=(p.energy-(bud ? BudCost : .04f))*.5f; child.energy=p.energy;
+        child.germline=0; // Somatic growth never duplicates the reproductive cell.
         // Separate daughters along the local director. No body centre or shape
         // is used, and splitting conserves biomass and pair mean position.
         const float offset=.9f*std::sqrt(p.biomass);
-        if (params.structure) attachDaughter(p,child,neuralActive(p,params));
+        if (bud) { releasePropagule(p,child); ++stats.propagules; }
+        else if (params.structure) attachDaughter(p,child,neuralActive(p,params));
         else {
             child.x=wrap(p.x+offset*p.polarityX,WorldWidth); child.y=wrap(p.y+offset*p.polarityY,WorldHeight);
             p.x=wrap(p.x-offset*p.polarityX,WorldWidth); p.y=wrap(p.y-offset*p.polarityY,WorldHeight);

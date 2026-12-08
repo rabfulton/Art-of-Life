@@ -170,6 +170,8 @@ void validateParameters(const Parameters& p) {
         (p.vegetation && !p.ecology)) throw std::invalid_argument("invalid vegetation or growth reserve parameters");
     if (!bounded(p.neuralCost,0,.1f) || (p.neural && (!p.structure || !p.controllers || p.controllers->empty() || p.controllers->size()>MaxControllers)))
         throw std::invalid_argument("neural control requires structural tissue and a bounded controller library");
+    if (!bounded(p.budPeriod,5,300) || (p.propagules && (!p.structure || !p.ecology)))
+        throw std::invalid_argument("propagules require structural ecology and a period of 5..300 seconds");
     if (p.controllers) {
         if (p.controllers->empty() || p.controllers->size()>MaxControllers) throw std::invalid_argument("controller library must contain 1..16 programs");
         for (const auto& program:*p.controllers) validateController(program);
@@ -201,6 +203,10 @@ void validateParticles(const std::vector<Particle>& particles,bool allowEmpty) {
             !std::isfinite(p.neuralActions[i]) || std::abs(p.neuralActions[i])>1.00001f ||
             !std::isfinite(p.neuralRoles[i]) || std::abs(p.neuralRoles[i])>1.00001f)
             throw std::invalid_argument("invalid neural state or action");
+        if (p.germline>1 || !std::isfinite(p.organismAge) || p.organismAge<0 || !std::isfinite(p.budClock) || p.budClock<0 ||
+            (p.germline && p.organism==NoCell) || (p.organism!=NoCell && (p.organism>p.id ||
+            (p.organismGeneration && (p.organismParent==NoCell || p.organismParent>=p.organism)))))
+            throw std::invalid_argument("invalid developmental lineage or reproductive clock");
         const std::array<std::pair<const char*,float>,6> regulatory{{
             {"activator",p.activator},{"inhibitor",p.inhibitor},{"membrane",p.membrane},{"energy",p.energy},{"activity",p.activity},{"tension",p.tension}}};
         for (const auto& [name,value] : regulatory)

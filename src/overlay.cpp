@@ -63,9 +63,9 @@ EnvironmentInfo environmentInfo(Preset preset) {
         "LOOK FOR ELONGATION, BENDING AND CHANGING REGULATION. FOOD DEPLETION CAN SLOW ACTIVE CHANGES.",
         "MATERIAL CAN REARRANGE OR BE REMOVED BY WOUNDING. GROWTH, HEREDITY AND REPRODUCTION ARE FUTURE WORK."};
     case Preset::Tissue: return {
-        "PERSISTENT CONNECTIONS RETAIN CELL LENGTHS AND ANGLES. U ENABLES A LOCAL RECURRENT CONTROLLER. FOOD GATES GROWTH; GRAZING LEAVES ROOTSTOCK.",
-        "FOLLOW BRANCHES AND FEEDING PATHS. B TOGGLES ELASTIC FORCES. D WOUNDS TISSUE; R RESEEDS. HOVER SHOWS STRAIN AND NEURAL STATE.",
-        "CONSTRUCTED FOUNDERS. CONTROLLERS CAN EVOLVE IN THE FORAGING LAB. WHOLE-BODY REPRODUCTION AND OPEN-ENDED EVOLUTION ARE FUTURE WORK."};
+        "CONNECTED CELLS RETAIN LENGTHS AND ANGLES. U ENABLES NEURAL CONTROL. O ENABLES FUNDED GERMLINE BUDS; SOMATIC GROWTH KEEPS THE SAME PROGRAM.",
+        "FOLLOW BRANCHES AND NEW BUDS. B TOGGLES ELASTIC FORCES. D WOUNDS TISSUE; R RESEEDS. HOVER SHOWS DEVELOPMENTAL ANCESTRY AND NEURAL STATE.",
+        "FOUNDERS AND THE GERMLINE RULE ARE CONSTRUCTED. BUDS DEVELOP LOCALLY; SHAPE COPYING, EVOLVED DEVELOPMENT AND OPEN-ENDED EVOLUTION ARE NOT ESTABLISHED."};
     case Preset::Ecosystem: return {
         "PLANTS GROW SLOWLY AND SPREAD. PATCHES GRAZE, GROW AND DIVIDE. FOUNDER FAMILIES CHASE OR EVADE EACH OTHER WHILE RELATED MATERIAL COHERES.",
         "LOOK FOR TURNING GROUPS, CHASES AND GRAZED CLEARINGS. C TOGGLES CHASING; Q MAPS PLANTS; P HIDES THEIR BACKDROP. HOVER FOR INTAKE AND GROWTH.",
@@ -105,6 +105,7 @@ void Overlay::quad(Rect r, Color color, float u0,float v0,float u1,float v1) {
 }
 
 void Overlay::text(float x, float y, std::string_view label, Color color, float scale) {
+    if (scale==1.0f) { x=std::floor(x); y=std::floor(y); }
     for (char c : label) {
         const unsigned code=static_cast<unsigned char>(c);
         if (code<128 && c!=' ') {
@@ -191,6 +192,10 @@ void Overlay::information(const UiState& s) {
         if (s.parameters.structure) std::snprintf(buffer,sizeof(buffer),"NEURAL %s / %u PROGRAMS / 20 HZ",s.parameters.neural ? "ON" : "OFF",s.parameters.controllers ? static_cast<unsigned>(s.parameters.controllers->size()) : 0);
         y=wrappedText(left,y,column,buffer,light,scale)+8;
     }
+    if (s.parameters.structure) {
+        std::snprintf(buffer,sizeof(buffer),"BUDS %s / PERIOD %.0f S",s.parameters.propagules && s.parameters.budding ? "ON" : "OFF",s.parameters.budPeriod);
+        y=wrappedText(left,y,column,buffer,light,scale)+8;
+    }
     section("MODEL LIMITS",info.limits);
 
     y=top+66;
@@ -217,8 +222,10 @@ void Overlay::information(const UiState& s) {
     if (s.parameters.ecology) shortcut("Q","NUTRIENT MAP");
     if (s.parameters.ecology) shortcut("L","FEED / MOVE / SUPPORT MAP");
     if (s.parameters.ecology) shortcut("C","TOGGLE CHASING");
-    if (s.parameters.structure) shortcut("B","TOGGLE STRUCTURAL FORCES");
-    if (s.parameters.structure) shortcut("U","TOGGLE NEURAL CONTROL");
+    if (s.parameters.structure) {
+        shortcut("B / U","STRUCTURE / NEURAL");
+        shortcut("O","TOGGLE BUDDING");
+    }
     if (s.parameters.vegetation) shortcut("P","PLANT BACKDROP");
     shortcut("S","SAVE IMAGE");
     shortcut("ESC","QUIT");
@@ -273,7 +280,7 @@ void Overlay::build(int width, int height, const UiState& s, float mouseX, float
         }
         char row[96];
         std::snprintf(row,sizeof(row),"BIRTHS %u / DEATHS %u",s.ecology.births,s.ecology.deaths); text(24,690,row,light,1.0f);
-        std::snprintf(row,sizeof(row),"MUTATIONS %u",s.ecology.mutations); text(24,711,row,light,1.0f);
+        std::snprintf(row,sizeof(row),"MUTATIONS %u / BUDS %u",s.ecology.mutations,s.ecology.propagules); text(24,711,row,light,1.0f);
         text(24,732,"Q: FOOD / REMAINS MAP",dim,1.0f);
         button({24,754,224,30},s.parameters.feedRate>0 ? "G  MINERALS ON" : "G  MINERALS OFF",Action::Feeding,s.parameters.feedRate>0);
     } else if (!s.parameters.ecology && s.parameters.morphogenesis && height>=772) {
@@ -335,6 +342,7 @@ void Overlay::build(int width, int height, const UiState& s, float mouseX, float
     const float saveWidth=saveLabel.size()*6*tabScale+padding;
     button({static_cast<float>(width)-24-saveWidth,89,saveWidth,30},saveLabel,Action::Capture,false,tabScale);
     if (s.infoOpen) { information(s); return; }
+    if (s.parameters.structure) button({static_cast<float>(width)-630,static_cast<float>(height)-158,210,28},s.parameters.propagules && s.parameters.budding ? "O  BUDDING ON" : "O  BUDDING OFF",Action::Budding,s.parameters.propagules && s.parameters.budding,1.0f);
     std::snprintf(buffer,sizeof(buffer),"%.2fX",s.speed);
     button({296,static_cast<float>(height)-88,32,28},"-",Action::Slower);
     text(342,static_cast<float>(height)-79,buffer,lightSlide ? Color{.20f,.26f,.31f} : light,1.3f);
@@ -349,7 +357,7 @@ void Overlay::build(int width, int height, const UiState& s, float mouseX, float
             key(560,{.57f,.40f,.96f},"INHIBITOR");
             key(644,{.18f,.88f,.72f},"BOUNDARY");
         } else if (s.mode==5) {
-            key(476,{.18f,.88f,.72f},s.parameters.vegetation ? "PLANTS" : "FOOD"); key(560,{1,.64f,.20f},"REMAINS");
+            key(476,{.34f,.42f,.33f},s.parameters.vegetation ? "PLANTS" : "FOOD"); key(560,{.24f,.16f,.12f},"REMAINS"); key(650,{.12f,.20f,.24f},"MINERALS");
         } else {
             key(476,{.16f,.94f,.72f},"FEED"); key(548,{1,.62f,.20f},"MOVE"); key(620,{.59f,.41f,.98f},"SUPPORT");
             if (!s.parameters.differentiation) text(476,y-17,"FIXED ALLOCATION / CONTROL",dim,1.0f);
@@ -412,11 +420,16 @@ void Overlay::build(int width, int height, const UiState& s, float mouseX, float
         std::snprintf(buffer,sizeof(buffer),"WORK %.0f%% / TENSION %.3f",100*p.activity,p.tension); text(x+16,y+145,buffer,light,1.05f);
         if (s.parameters.structure) std::snprintf(buffer,sizeof(buffer),"LINKS %.0f / STRAIN %.3f",p.bondCount,p.bondStrain);
         else std::snprintf(buffer,sizeof(buffer),"A %.3f / I %.3f / M %.3f",p.activator,p.inhibitor,p.membrane);
+        if (s.parameters.propagules) std::snprintf(buffer,sizeof(buffer),p.germline ? "LINKS %.0f / GERMLINE / WAIT %.0fS" : "LINKS %.0f / SOMATIC / AGE %.0fS",p.bondCount,p.germline ? std::max(0.0f,s.parameters.budPeriod-p.budClock) : p.organismAge);
         text(x+16,y+166,buffer,light,1.05f);
         if (s.parameters.ecology) {
             std::snprintf(buffer,sizeof(buffer),"BIOMASS %.3f / GENERATION %u",p.biomass,p.generation); text(x+16,y+187,buffer,light,1.0f);
             if (p.parentId==0xffffffffu) std::snprintf(buffer,sizeof(buffer),"FOUNDER FAMILY %u / SEED PATCH",p.species+1);
             else std::snprintf(buffer,sizeof(buffer),"FAMILY %u / PARENT %u",p.species+1,p.parentId);
+            if (s.parameters.propagules) {
+                if (p.organismParent==NoCell) std::snprintf(buffer,sizeof(buffer),"ORG %u / FOUNDER / GEN %u",p.organism,p.organismGeneration);
+                else std::snprintf(buffer,sizeof(buffer),"ORG %u / FROM %u / GEN %u",p.organism,p.organismParent,p.organismGeneration);
+            }
             text(x+16,y+208,buffer,light,1.0f);
             std::snprintf(buffer,sizeof(buffer),"INTAKE %.3f / GROWTH %.3f /S",p.intake,p.growth); text(x+16,y+229,buffer,mint,1.0f);
             std::snprintf(buffer,sizeof(buffer),"EFFORT F %.0f%% M %.0f%% S %.0f%%",100*p.feeding,100*p.movement,100*supportEffort(p)); text(x+16,y+250,buffer,light,1.05f);

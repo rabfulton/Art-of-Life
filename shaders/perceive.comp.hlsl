@@ -30,7 +30,7 @@ void main(uint3 tid : SV_DispatchThreadID) {
                     float w=(1-r)*(1-r)*m, near=max(0.0,1-r/.45);
                     float wn=near*near*m;
                     s.chemical+=float4(w,wn*q.state.x,w*q.state.y,w);
-                    if (development.y>0) s.transport.x+=transportWeight(p,q,world.z,development.x!=0);
+                    if (development.y>0) s.transport.x+=transportWeight(p,q,world.z,development.x!=0,reproduction.x>0);
                     nearWeight+=wn;
                     if (dist>1e-4) s.geometry.xy-=delta/dist*w;
                     s.geometry.zw+=w*q.polarity.xy;

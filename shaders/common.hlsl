@@ -21,6 +21,8 @@ struct Particle {
     float4 neuralRoles; // growth request, feeding, movement, signal
     uint2 controllerMeta; // shared program ID, countdown
     float2 controllerWork; // paid neural cost/s, padding
+    uint4 organism; // developmental lineage ID, parent lineage, generation, germline flag
+    float4 organismState; // lineage age/s, reproductive cooldown/s, padding, padding
 };
 
 struct ResourceCell {
@@ -35,13 +37,13 @@ struct SocialCell { uint weight; uint momentX; uint momentY; uint count; };
 struct EcologyStats {
     uint alive, parents, candidates, emitted;
     uint nextId, births, deaths, mutations;
-    uint capacityHits, tick, reserved0, reserved1;
+    uint capacityHits, tick, propagules, reserved1;
     uint4 lineages;
 };
 float4 traits(uint g) { return float4(g&255,(g>>8)&255,(g>>16)&255,(g>>24)&255)/255.0; }
 float supportEffort(Particle p) { return max(0.0,1-p.allocation.x-p.allocation.y); }
-float transportWeight(Particle p,Particle q,float radius,bool differentiation) {
-    if (p.tags.x!=q.tags.x) return 0;
+float transportWeight(Particle p,Particle q,float radius,bool differentiation,bool separateOrganisms) {
+    if (p.tags.x!=q.tags.x || (separateOrganisms && (p.organism.x==0xffffffff || p.organism.x!=q.organism.x))) return 0;
     float2 d=q.motion.xy-p.motion.xy;
     d-=floor(d/float2(1024,640)+.5)*float2(1024,640);
     float r=length(d)/(radius*.35);
@@ -87,7 +89,8 @@ struct Perception {
     float4 development; /* differentiation enabled, energy sharing rate, role response, pursuit */ \
     float4 habitat; /* vegetation enabled, plant growth, plant spread, consumer retained reserve */ \
     float4 structural; /* spring stiffness, angular stiffness, stretch limit, ID hash mask (-1 disables) */ \
-    float4 controllerSettings; /* enabled, cost/s, program count, ablation flags */
+    float4 controllerSettings; /* enabled, cost/s, program count, ablation flags */ \
+    float4 reproduction; /* lineage lifecycle enabled, budding enabled, period/s, bud cost */
 
 float2 periodicDelta(float2 d, float2 extent) {
     return d - floor(d / extent + 0.5) * extent;

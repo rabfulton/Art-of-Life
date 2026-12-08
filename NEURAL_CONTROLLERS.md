@@ -1,5 +1,9 @@
 # Recurrent controllers, evolutionary search and a quieter habitat palette (0.9)
 
+This document records the 0.9 controller milestone. Version 0.10 adds
+[developmental life cycles](DEVELOPMENTAL_LIFE_CYCLES.md) and extends particle
+state to 320 bytes and simulation uniforms to 304 bytes.
+
 Tissue now supports shared recurrent neural programs. The included forager was
 selected by a genetic search running the actual GPU simulation. The existing
 Tissue controller remains the default comparison; **U** enables/disables neural

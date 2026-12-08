@@ -99,16 +99,18 @@ void updateStructure(Particle& p,const CellIndex& cells,const Parameters& params
     }
     p.bondFrame=f.frame; p.bondStrain=f.strain; p.bondCount=static_cast<float>(f.degree);
 }
-std::vector<Particle> seedTissue(std::uint32_t count,std::uint32_t seed) {
+std::vector<Particle> seedTissue(std::uint32_t count,std::uint32_t seed,unsigned founderSize) {
+    if (!founderSize || founderSize>128) throw std::invalid_argument("founder size must be 1..128 cells");
     auto cells=seedEcosystem(count,seed); std::uint32_t rng=seed^0x17e4bc31u;
     const auto random=[&]() { rng=rng*1664525u+1013904223u; return (rng>>8)/16777216.0f; };
-    for (unsigned begin=0;begin<count;begin+=128) {
-        const auto n=std::min(128u,count-begin); const auto family=(begin/128)%SpeciesCount;
+    for (unsigned begin=0;begin<count;begin+=founderSize) {
+        const auto n=std::min(founderSize,count-begin); const auto family=(begin/founderSize)%SpeciesCount;
         const auto genome=cells[begin].genome;
         const float x=random()*WorldWidth,y=random()*WorldHeight,heading=random()*2*Pi;
         cells[begin].x=x; cells[begin].y=y; std::vector<unsigned> tips{begin};
         for (unsigned j=0;j<n;++j) {
             auto& p=cells[begin+j]; p.species=family; p.genome=genome;
+            p.organism=cells[begin].id; p.germline=j==0;
             p.polarityX=std::cos(heading); p.polarityY=std::sin(heading);
             if (!j) continue;
             const unsigned chosen=static_cast<unsigned>(random()*tips.size()),parent=tips[chosen];

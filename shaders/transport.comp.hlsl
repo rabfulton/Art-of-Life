@@ -19,7 +19,7 @@ void main(uint3 tid : SV_DispatchThreadID) {
         while (j!=0xffffffff) {
             if (j!=id) {
                 Particle q=particles[j];
-                float weight=transportWeight(p,q,world.z,development.x!=0);
+                float weight=transportWeight(p,q,world.z,development.x!=0,reproduction.x>0);
                 float degree=max(1.0,max(perception[id].transport.x,perception[j].transport.x));
                 flux+=development.y*weight/degree*(q.polarity.z-p.polarity.z);
             }

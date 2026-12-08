@@ -21,6 +21,10 @@ void main(uint3 tid : SV_DispatchThreadID) {
         p.life.x=0;
         InterlockedAdd(stats[0].deaths,1);
     } else {
+        if (reproduction.x>0) {
+            p.organismState.x+=world.w;
+            if (p.organism.w!=0) p.organismState.y=min(reproduction.z,p.organismState.y+world.w);
+        }
         InterlockedAdd(stats[0].parents,1);
         InterlockedAdd(stats[0].lineages[p.tags.x],1);
     }

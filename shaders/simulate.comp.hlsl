@@ -118,7 +118,7 @@ void main(uint3 tid : SV_DispatchThreadID) {
         if (controlled && regulation.w!=0) p.state.x=saturate(p.state.x+world.w*work*.2*p.neuralRoles.w);
         p.state.w=s.chemical.x;
         float anisotropy=ecology ? .05+.95*gp.x : mechanics.z;
-        float edge=max(0.0,1-anisotropy)*p.state.z*(behavior.z!=0 ? .15 : 1);
+        float edge=max(0.0,1-anisotropy)*p.state.z*(behavior.z!=0 || structural.w>=0 ? .15 : 1);
         float gradient=length(food.yz);
         float seeking=habitat.x!=0 ? 0 : 1;
         float2 polarity=p.polarity.xy+world.w*work*mechanics.w*(s.geometry.zw-p.polarity.xy+edge*s.geometry.xy/max(length(s.geometry.xy),1e-5)+behavior.y*seeking*food.yz);
@@ -135,7 +135,7 @@ void main(uint3 tid : SV_DispatchThreadID) {
         }
         p.feedingStats.z=food.x;
         p.feedingStats.w=gradient>1e-6 ? clamp(dot(p.polarity.xy,food.yz)/gradient,-1.0,1.0) : 0;
-        force+=work*regulation.z*(ecology ? .1+2*gp.y : 1)*movementEffort*motor*p.state.x*p.polarity.xy;
+        force+=work*regulation.z*(ecology ? .1+2*gp.y : 1)*movementEffort*motor*(structural.w>=0 && behavior.z==0 ? 1 : p.state.x)*p.polarity.xy;
         if (differentiated) {
             if (controlled) {
                 float feed=.05+.475*(1+p.neuralRoles.y),move=.05+.475*(1+p.neuralRoles.z);

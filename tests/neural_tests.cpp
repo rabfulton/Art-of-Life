@@ -10,6 +10,10 @@ namespace { void require(bool ok,const char* why) { if (!ok) throw std::runtime_
 int main() {
     using namespace al;
     try {
+        const auto bank=developmentalControllers();
+        require(bank->size()==2 && bank->front().weights==defaultControllers()->front().weights &&
+            bank->back().weights!=bank->front().weights,"developmental library lost its distinct validated programs");
+        for (const auto& p:*bank) validateController(p);
         ControllerProgram program; std::uint32_t rng=197;
         for (auto& w:program.weights) { rng=rng*1664525u+1013904223u; w=((rng>>8)/16777216.0f-.5f)*.8f; }
         auto params=parametersFor(Preset::Tissue); params.neural=true;

@@ -40,8 +40,14 @@ predation/other resource strategies, checkpoints and specimen discovery tools.
 Funded single-cell propagules and faithful program/DNA inheritance now connect
 local growth to multigeneration developmental lineages; see
 [DEVELOPMENTAL_LIFE_CYCLES.md](DEVELOPMENTAL_LIFE_CYCLES.md). One constructed
-germline cell per lineage controls budding. Selecting successful multicellular
-offspring, rather than navigation alone, is the next evolutionary experiment.
+germline cell per lineage controls budding. A first GPU search now selects
+programs for connected fertile multicellular offspring, with held-out baseline,
+memory, sensing and growth-head controls; see
+[LOCAL_CONTROL_AND_SELECTION.md](LOCAL_CONTROL_AND_SELECTION.md). The initial
+gain depends substantially on growth control. The next experiments should test
+coordination and developmental diversity beyond faster growth and the current
+constructed germline substrate. Tissue no longer inherits the global chemical
+motor pulse used by the earlier active presets.
 
 ## Purpose
 

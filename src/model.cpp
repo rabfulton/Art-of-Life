@@ -85,7 +85,7 @@ Parameters parametersFor(Preset preset) {
         break;
     }
     if (preset==Preset::Tissue) {
-        p.structure=true; p.attraction.fill(0); p.repulsion=1;
+        p.structure=true; p.active=false; p.motility=.8f; p.attraction.fill(0); p.repulsion=1;
         p.targetDensity=6; p.pressure=1; p.pursuit=.8f; p.contraction=.12f;
         p.growthRate=.08f; p.growthReserve=.65f;
         p.maintenance=.012f; p.motionCost=.003f; p.signalCost=.002f; p.deathDelay=35;
@@ -270,7 +270,7 @@ Particle develop(Particle p, const Perception& s, const Parameters& params, Food
     if (controlled && params.signals) p.activator=std::clamp(p.activator+TickDt*work*.2f*p.neuralRoles[3],0.0f,1.0f);
     p.density=s.density;
     const float anisotropy=params.ecology ? .05f+.95f*traits(p.genome).elongation : params.anisotropy;
-    const float edge=std::max(0.0f,1-anisotropy)*p.membrane*(params.active ? .15f : 1.0f);
+    const float edge=std::max(0.0f,1-anisotropy)*p.membrane*((params.active || params.structure) ? .15f : 1.0f);
     const float gradient=std::hypot(food.gradientX,food.gradientY);
     const float seeking=params.vegetation ? 0 : 1;
     const float px=p.polarityX+TickDt*work*params.alignment*(s.polarityX-p.polarityX+edge*s.outwardX/std::max(outLength,1e-5f)+params.chemotaxis*seeking*food.gradientX);
@@ -404,8 +404,9 @@ std::vector<Particle> step(const std::vector<Particle>& particles, const Paramet
             const float work=(params.energyEnabled ? p.activity : 1)*
                 (params.differentiation ? .15f+2.55f*p.movement : 1);
             const float motility=params.motility*(params.ecology ? .1f+2*traits(p.genome).motility : 1)*neuralMotor(p,params);
-            ax+=work*motility*p.activator*p.polarityX;
-            ay+=work*motility*p.activator*p.polarityY;
+            const float drive=params.structure && !params.active ? 1.0f : p.activator;
+            ax+=work*motility*drive*p.polarityX;
+            ay+=work*motility*drive*p.polarityY;
             differentiate(p,params,food);
         }
         grow(p,params);

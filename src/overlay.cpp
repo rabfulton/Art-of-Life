@@ -63,7 +63,7 @@ EnvironmentInfo environmentInfo(Preset preset) {
         "LOOK FOR ELONGATION, BENDING AND CHANGING REGULATION. FOOD DEPLETION CAN SLOW ACTIVE CHANGES.",
         "MATERIAL CAN REARRANGE OR BE REMOVED BY WOUNDING. GROWTH, HEREDITY AND REPRODUCTION ARE FUTURE WORK."};
     case Preset::Tissue: return {
-        "CONNECTED CELLS RETAIN LENGTHS AND ANGLES. U ENABLES NEURAL CONTROL. O ENABLES FUNDED GERMLINE BUDS; SOMATIC GROWTH KEEPS THE SAME PROGRAM.",
+        "CONNECTED CELLS GROW AND BUD. U ENABLES NEURAL CONTROL; O ENABLES FUNDED GERMLINE BUDS. LOCAL SIGNALS REGULATE TISSUE WITHOUT A SHARED MOTOR PULSE.",
         "FOLLOW BRANCHES AND NEW BUDS. B TOGGLES ELASTIC FORCES. D WOUNDS TISSUE; R RESEEDS. HOVER SHOWS DEVELOPMENTAL ANCESTRY AND NEURAL STATE.",
         "FOUNDERS AND THE GERMLINE RULE ARE CONSTRUCTED. BUDS DEVELOP LOCALLY; SHAPE COPYING, EVOLVED DEVELOPMENT AND OPEN-ENDED EVOLUTION ARE NOT ESTABLISHED."};
     case Preset::Ecosystem: return {
@@ -255,7 +255,7 @@ void Overlay::build(int width, int height, const UiState& s, float mouseX, float
     text(static_cast<float>(width)-148,25,s.paused ? "PAUSED" : "RUNNING",light);
     text(24,100,"WORLD",dim,1.2f);
     text(24,126,s.parameters.structure ? "STRUCTURAL TISSUE" : s.parameters.ecology ? "LIVING ECOSYSTEM" : s.parameters.active ? "ACTIVE TISSUE" : s.parameters.morphogenesis ? "MORPHOGENESIS" : "PARTICLE STUDY",light,2);
-    text(24,152,s.parameters.active ? "PULSE / CONTRACT / FORAGE" : s.parameters.morphogenesis ? "SIGNALS / MATERIAL / SHAPE" : "LOCAL INTERACTIONS / 2D",dim,1.1f);
+    text(24,152,s.parameters.structure ? "GROW / FORAGE / INHERIT" : s.parameters.active ? "PULSE / CONTRACT / FORAGE" : s.parameters.morphogenesis ? "SIGNALS / MATERIAL / SHAPE" : "LOCAL INTERACTIONS / 2D",dim,1.1f);
     button({24,186,108,34},s.paused ? "RESUME" : "PAUSE",Action::Pause);
     button({140,186,108,34},"STEP >",Action::Step);
     button({24,228,224,32},"RESEED WORLD  [R]",Action::Reset);

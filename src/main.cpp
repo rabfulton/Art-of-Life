@@ -4,6 +4,7 @@
 #include "social_experiments.hpp"
 #include "structure_experiments.hpp"
 #include "controller_lab.hpp"
+#include "life_lab.hpp"
 #include "propagule_experiments.hpp"
 
 #include <algorithm>
@@ -31,9 +32,9 @@ struct Options {
     int mode=0;
     std::string capture;
     std::string dump;
-    std::string trace,evolvePrefix;
-    unsigned generations=12,population=24;
-    bool propagules=false,noBudding=false,propaguleTest=false;
+    std::string trace,evolvePrefix,evolveLifePrefix,validateLifePrefix;
+    unsigned generations=12,population=24,traceEvery=120,lifeSeconds=120;
+    bool propagules=false,noBudding=false,propaguleTest=false,oscillatoryTissue=false;
     std::optional<unsigned> founderSize;
     std::optional<float> budPeriod;
     bool neural=false,noNeural=false,blindController=false,noNeuralMemory=false,noNeuralActuation=false,neuralTest=false;
@@ -102,9 +103,13 @@ Options parse(int argc, char** argv) {
             options.controllers=std::make_shared<const al::ControllerLibrary>(std::move(programs));
             options.neural=true; options.preset=al::Preset::Tissue;
         }
+        else if (arg=="--validate-life") { options.validateLifePrefix=std::string(value()); options.headless=true; }
+        else if (arg=="--evolve-life") { options.evolveLifePrefix=std::string(value()); options.headless=true; }
+        else if (arg=="--life-seconds") options.lifeSeconds=number(value(),240,"life episode seconds");
         else if (arg=="--evolve") { options.evolvePrefix=std::string(value()); options.headless=true; }
         else if (arg=="--generations") options.generations=number(value(),128,"evolution generations");
         else if (arg=="--population") options.population=number(value(),64,"evolution population");
+        else if (arg=="--oscillatory-tissue") options.oscillatoryTissue=true;
         else if (arg=="--no-bonds") options.noBonds=true;
         else if (arg=="--self-test-social") options.socialTest=options.headless=true;
         else if (arg=="--paused") options.paused=true;
@@ -136,6 +141,7 @@ Options parse(int argc, char** argv) {
         else if (arg=="--no-motility") options.noMotility=true;
         else if (arg=="--feeding-cycle") options.feedingCycle=true;
         else if (arg=="--feed-rate") options.feedRate=realNumber(value(),0,10,"feed rate");
+        else if (arg=="--trace-every") { options.traceEvery=number(value(),1200,"trace interval"); if (!options.traceEvery) throw std::invalid_argument("trace interval must be positive"); }
         else if (arg=="--trace") options.trace=std::string(value());
         else if (arg=="--theme") {
             const auto theme=value();
@@ -187,12 +193,13 @@ Options parse(int argc, char** argv) {
     if (options.inspectId && options.capture.empty()) throw std::invalid_argument("--inspect-id requires --capture");
     if ((!options.dump.empty() || options.wound || options.inspectId) && !options.headless) throw std::invalid_argument("--dump-state, --wound, and --inspect-id require --headless");
     if ((!options.trace.empty() || options.feedingCycle) && !options.headless) throw std::invalid_argument("--trace and --feeding-cycle require --headless");
+    if (!options.evolvePrefix.empty() && !options.evolveLifePrefix.empty()) throw std::invalid_argument("choose one evolution task");
     if (options.warmupTicks && options.headless) throw std::invalid_argument("--warmup is for windowed runs; use --ticks for headless runs");
     return options;
 }
 
 void help() {
-    std::cout<<"Artificial Life Lab 0.10 - inherited developmental life cycles\n\n"
+    std::cout<<"Artificial Life Lab 0.11 - local control and multicellular selection\n\n"
         "Usage: artlife [--particles N] [--seed N] [--preset NAME] [--paused] [--debug-gpu]\n"
         "       artlife --headless [--ticks N] [--capture image.bmp] [--view NAME] [options]\n"
         "       artlife --self-test\n\n"
@@ -205,13 +212,16 @@ void help() {
         "Profiling: --profile --frames N (windowed); --warmup N prepares a developed state; --no-inspection starts with mouseover off.\n"
         "Experiments: --no-signals, --no-polarity, --wound (headless, halfway), --dump-state state.csv (headless).\n"
         "Active tissue: --no-active, --no-contraction, --no-chemotaxis, --no-motility, --feed-rate 0..10.\n"
-        "Time series: --trace metrics.csv (headless, each simulated second); --feeding-cycle (on/off/on thirds).\n"
+        "Time series: --trace metrics.csv (headless); --trace-every N ticks (default 120); --feeding-cycle (on/off/on thirds).\n"
         "Ecology: --capacity N, --growth-rate 0..0.5, --mutation-rate 0..1, --no-growth, --no-mutations, --no-recycling, --uniform-founders.\n"
         "Development: --no-differentiation fixes neutral effort; --no-sharing disables local energy exchange.\n"
         "Structure: --preset tissue, --no-bonds, --plant-refuge 0..2 (Tissue 0.4), --self-test-structure.\n"
         "Neural: --neural, --controller FILE (repeatable), --no-neural, --blind-controller, --no-neural-memory, --no-controller-actuation.\n"
+        "Tissue: --oscillatory-tissue restores the legacy activation-gated motor.\n"
         "Life cycles: --propagules (Tissue), --no-budding, --bud-period 5..300, --founder-size 1..128. O toggles budding.\n"
-        "Evolution: --evolve PREFIX --generations 1..128 --population 4..64. --self-test-neural compares GPU/CPU controllers.\n"
+        "Evolution: --evolve PREFIX (navigation) or --evolve-life PREFIX --life-seconds 60..240.\n"
+        "Validation: --validate-life PREFIX --controller FILE repeats held-out life trials.\n"
+        "Search: --generations 1..128 --population 4..64. --self-test-neural compares GPU/CPU controllers.\n"
         "Plants: --plant-growth 0..4, --plant-spread 0..2, --no-plant-growth, --no-plant-spread, --hide-plants.\n"
         "Pursuit: --pursuit 0..4 (Ecosystem default 1.8), --no-pursuit. Plant defaults: growth 0.08, spread 0.02.\n"
         "Growth: --growth-reserve 0..1 (Ecosystem default 0.35). --self-test-plants runs controlled GPU experiments.\n"
@@ -222,6 +232,7 @@ void help() {
 
 al::Parameters configured(const Options& options, al::Preset preset) {
     auto params=al::parametersFor(preset);
+    if (preset==al::Preset::Tissue && options.oscillatoryTissue) { params.active=true; params.motility=1.6f; }
     if (options.noSignals) params.signals=false;
     if (options.noPolarity) { params.anisotropy=0; params.alignment=0; }
     if (options.noActive) { params.active=false; params.contraction=0; params.chemotaxis=0; params.motility=0; params.pursuit=0; }
@@ -249,6 +260,7 @@ al::Parameters configured(const Options& options, al::Preset preset) {
     if (options.noBonds) params.bondStrength=params.bendStrength=0;
     if (params.structure) {
         params.propagules=options.propagules; params.budding=!options.noBudding;
+        if (params.propagules) params.controllers=al::developmentalControllers();
         if (options.budPeriod) params.budPeriod=*options.budPeriod;
         if (options.controllers) params.controllers=options.controllers;
         params.neural=options.neural && !options.noNeural;
@@ -263,7 +275,10 @@ std::vector<al::Particle> initialState(const Options& options, const al::Paramet
     auto state=params.structure ? al::seedTissue(options.count,options.seed,options.founderSize.value_or(params.propagules ? 8u : 128u)) : params.ecology ? al::seedEcosystem(options.count,options.seed) : al::seedParticles(options.count,options.seed,params.morphogenesis);
     for (auto& p : state) {
         p.energy=options.initialEnergy;
-        if (params.controllers) p.controller=(p.id/options.founderSize.value_or(params.propagules ? 8u : 128u))%params.controllers->size();
+        if (params.controllers) {
+            const auto cohort=p.id/options.founderSize.value_or(params.propagules ? 8u : 128u);
+            p.controller=(cohort+(params.propagules ? cohort/al::SpeciesCount : 0))%params.controllers->size();
+        }
     }
     if (params.vegetation) {
         const auto environment=al::seedResources(true,options.seed);
@@ -639,6 +654,11 @@ void traceSample(std::ostream& out, al::Gpu& gpu, unsigned tick, const al::Param
 
 int headless(al::Gpu& gpu, const Options& options) {
     using namespace al;
+    if (!options.validateLifePrefix.empty()) {
+        if (!options.controllers || options.controllers->size()!=1) throw std::invalid_argument("life validation requires exactly one --controller FILE");
+        return validateLife(gpu,options.controllers->front(),options.validateLifePrefix,options.lifeSeconds);
+    }
+    if (!options.evolveLifePrefix.empty()) return evolveLife(gpu,options.evolveLifePrefix,options.generations,options.population,options.seed,options.lifeSeconds);
     if (options.propaguleTest) return propaguleExperiments(gpu,options.capture);
     if (!options.evolvePrefix.empty()) return evolveControllers(gpu,options.evolvePrefix,options.generations,options.population,options.seed);
     if (options.neuralTest) return neuralExperiments(gpu);
@@ -673,14 +693,14 @@ int headless(al::Gpu& gpu, const Options& options) {
             std::cout<<"Wound at tick "<<tick<<": removed "<<before.size()-initial.size()<<" patches\n";
         }
         unsigned stop=options.wound && !wounded ? options.ticks/2 : options.ticks;
-        if (trace.is_open()) stop=std::min(stop,(tick/120+1)*120);
+        if (trace.is_open()) stop=std::min(stop,(tick/options.traceEvery+1)*options.traceEvery);
         if (options.feedingCycle) {
             if (tick<options.ticks/3) stop=std::min(stop,options.ticks/3);
             else if (tick<2*options.ticks/3) stop=std::min(stop,2*options.ticks/3);
         }
         const unsigned batch=std::min(8u,stop-tick);
         gpu.advance(batch,params); tick+=batch;
-        if (trace.is_open() && (tick%120==0 || tick==options.ticks)) traceSample(trace,gpu,tick,params,lastSample,lastSampleTick);
+        if (trace.is_open() && (tick%options.traceEvery==0 || tick==options.ticks)) traceSample(trace,gpu,tick,params,lastSample,lastSampleTick);
     }
     if (trace.is_open()) { trace.close(); if (!trace) throw std::runtime_error("failed to write trace CSV"); }
     const auto state=gpu.readParticles();

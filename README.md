@@ -25,10 +25,15 @@ steers Tissue using local sensing. A GPU genetic search selected the included
 forager; weights remain fixed during interactive life. See
 [NEURAL_CONTROLLERS.md](NEURAL_CONTROLLERS.md) for the search, held-out results and
 limits: this demonstrates evolved navigation, with body evolution still ahead.
+Tissue now uses local chemical regulation and paid motor requests without the
+old shared activation throttle. `--oscillatory-tissue` restores that comparison.
 Optional **funded propagules** (`--propagules`, **O**) now establish daughter
 developmental lineages that inherit a program, grow tissue and can reproduce
 again. Mutations in this mode occur at budding; somatic tissue copies DNA
-faithfully. See [DEVELOPMENTAL_LIFE_CYCLES.md](DEVELOPMENTAL_LIFE_CYCLES.md).
+faithfully. It now starts with both a forager and a program selected for fertile
+multicellular offspring. See [DEVELOPMENTAL_LIFE_CYCLES.md](DEVELOPMENTAL_LIFE_CYCLES.md)
+and [LOCAL_CONTROL_AND_SELECTION.md](LOCAL_CONTROL_AND_SELECTION.md) for the
+pulse investigation, developmental search and measured limits.
 The earlier five presets remain available as baselines and controlled experiments.
 See [ECOSYSTEM.md](ECOSYSTEM.md) for the lifecycle, heredity, measurements and limits.
 
@@ -156,6 +161,7 @@ presentation FPS. Units are abstract, not biological measurements.
 ./build/bin/artlife --neural
 ./build/bin/artlife --propagules --particles 512 --capacity 8192
 ./build/bin/artlife --controller docs/controllers/forager.aln
+./build/bin/artlife --propagules --controller docs/controllers/developer.aln
 ./build/bin/artlife --preset ecosystem --particles 2048 --view nutrients
 ./build/bin/artlife --view energy
 ./build/bin/artlife --theme light
@@ -292,6 +298,7 @@ within tolerance; long-term comparisons should use statistical measurements.
 | `src/structure.cpp` | Stable connections, elastic shape memory and directional division |
 | `src/neural.cpp` | Recurrent inference, shared programs and checkpoint validation |
 | `src/propagule_experiments.*` | Funded budding, descendant development and reproduction controls |
+| `src/life_lab.*` / `src/life_fitness.cpp` | Developmental selection, connected fertile-offspring scoring and controls |
 | `src/controller_lab.*` | GPU genetic search, diversity archive and held-out trials |
 | `src/social.cpp` | Periodic family sensing and bounded pursuit/evasion signals |
 | `src/ecology.cpp` | Genome traits, growth, lifecycle reference and contact diagnostics |
@@ -328,7 +335,7 @@ state and a microscope capture. Native GPU validation is now covered above.
 Native desktop hover, theme switching, reset/preset changes and resize were also
 exercised. Windows/macOS behaviour remains unvalidated.
 
-The full CTest suite contains 56 checks when Python and SPIR-V Tools are present,
+The full CTest suite contains 59 checks when Python and SPIR-V Tools are present,
 including sustained activity across three seeds per active preset, a contraction
 ablation, feeding interruption/recovery, multi-seed ecological interaction,
 parallel births/deaths, resource budgets, and a common-ancestor mutation control.

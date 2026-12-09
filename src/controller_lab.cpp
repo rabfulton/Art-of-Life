@@ -34,6 +34,7 @@ ControllerTrial evaluate(Gpu& gpu,const ControllerProgram& program) {
 ControllerTrial controllerTrial(Gpu& gpu,const ControllerProgram& program,unsigned episode,bool heldOut,
     bool blind,bool noMemory,bool noActuation) {
     auto p=parametersFor(Preset::Tissue); p.neural=true;
+    p.active=true; p.motility=1.6f; // Keep the published navigation arena fixed.
     p.controllers=std::make_shared<const ControllerLibrary>(ControllerLibrary{program});
     p.blindController=blind; p.noNeuralMemory=noMemory; p.noNeuralActuation=noActuation;
     p.growthRate=p.mutationRate=p.plantGrowth=p.plantSpread=p.feedRate=p.sharingRate=0;

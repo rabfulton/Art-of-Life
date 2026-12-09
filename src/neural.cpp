@@ -26,6 +26,14 @@ std::shared_ptr<const ControllerLibrary> defaultControllers() {
 bool neuralActive(const Particle& p,const Parameters& params) {
     return params.neural && params.controllers && p.controller<params.controllers->size();
 }
+std::shared_ptr<const ControllerLibrary> developmentalControllers() {
+    static const std::array<float,NeuralWeights> weights{
+#include "developer_controller.inc"
+    };
+    static const auto library=std::make_shared<const ControllerLibrary>(ControllerLibrary{
+        defaultControllers()->front(),ControllerProgram{weights}});
+    return library;
+}
 float neuralMotor(const Particle& p,const Parameters& params) {
     return neuralActive(p,params) ? .75f*(1+p.neuralActions[1]) : 1;
 }

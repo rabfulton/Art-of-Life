@@ -1,5 +1,9 @@
 # Funded propagules and developmental lineages (0.10)
 
+This document records the 0.10 baseline. Version 0.11 removes the shared chemical
+motor throttle and adds developmental selection and a mixed controller library;
+see [LOCAL_CONTROL_AND_SELECTION.md](LOCAL_CONTROL_AND_SELECTION.md).
+
 Tissue can now release a detached, single-cell offspring that inherits its neural
 program and mechanical/regulatory DNA. The offspring develops by the existing
 local growth and connection rules. A lineage can therefore pass through a small

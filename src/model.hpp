@@ -174,6 +174,7 @@ NeuralProposal proposeController(const Particle& p,const Perception& sense,const
 void commitController(Particle& p,const Parameters& params,const NeuralProposal& proposal);
 void validateController(const ControllerProgram& program);
 std::shared_ptr<const ControllerLibrary> defaultControllers();
+std::shared_ptr<const ControllerLibrary> developmentalControllers();
 ControllerProgram loadController(const std::string& path);
 void saveController(const ControllerProgram& program,const std::string& path);
 std::vector<Particle> exciseDisk(const std::vector<Particle>& particles, float x, float y, float radius);
